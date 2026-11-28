@@ -355,6 +355,13 @@ const sr = {
     rejectedSubject: "Porudžbina {code}: kontaktiraćemo te",
     rejectedText: "restoran {restaurant} ne može da prihvati svoj deo porudžbine {code}. Kontaktiraćemo te uskoro da dogovorimo drugi restoran ili povraćaj novca za taj deo.",
     rejectedRest: "Ostatak porudžbine važi.",
+    replacedSubject: "Porudžbina {code}: dogovorili smo zamenu",
+    replacedText: "za deo porudžbine {code} koji je trebalo da pripremi {restaurant} dogovorili smo zamenu u drugom restoranu, po istoj ceni. Termin ostaje isti: {slot}.",
+    refundedSubject: "Porudžbina {code}: deo je otkazan",
+    refundedCardText: "deo porudžbine {code} iz restorana {restaurant} je otkazan. Vraćamo ti {amount} na karticu kojom si platio.",
+    refundedInvoiceText: "deo porudžbine {code} iz restorana {restaurant} je otkazan i neće biti na mesečnoj fakturi firme ({amount}).",
+    refundedAllText: "Ostali delovi porudžbine i dalje važe.",
+    nowAllConfirmed: "Sada je cela porudžbina potvrđena.",
   },
   contact: {
     title: "Kontakt",

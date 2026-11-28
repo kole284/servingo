@@ -382,3 +382,36 @@ export async function notifyBillRejected(order: OrderWithBills, bill: Restaurant
     },
   ]);
 }
+
+/**
+ * Servingo settled a part the restaurant turned down: another restaurant makes it, or it is cancelled and refunded.
+ * `allConfirmed` adds that the whole order now stands, instead of a separate "restaurants confirmed" email.
+ */
+export async function notifyBillResolved(order: OrderWithBills, bill: Bill, resolution: "other_restaurant" | "refunded", allConfirmed: boolean) {
+  const locale = parseLocale(order.locale);
+  const t = dictionaryFor(locale);
+  const values = { code: order.publicCode, restaurant: bill.sellerName, slot: slotText(order, locale), amount: formatPrice(bill.totalRsd, locale, t) };
+  // Something else in the order still goes ahead: a restaurant bill that counts, or Servingo's drinks.
+  const othersGoing = order.bills.some((other) => other.id !== bill.id && (other.status !== "rejected" || other.resolution === "other_restaurant"));
+  const body =
+    resolution === "other_restaurant"
+      ? fill(t.email.replacedText, values)
+      : [fill(order.company ? t.email.refundedInvoiceText : t.email.refundedCardText, values), ...(othersGoing ? [t.email.refundedAllText] : [])].join(" ");
+  await deliver(order, [
+    {
+      recipient: "customer",
+      template: resolution === "other_restaurant" ? "bill-replaced" : "bill-refunded",
+      billId: bill.id,
+      mail: {
+        to: order.email,
+        subject: fill(resolution === "other_restaurant" ? t.email.replacedSubject : t.email.refundedSubject, values),
+        text: [
+          fill(t.email.greeting, { name: order.customerName }),
+          allConfirmed ? `${body} ${t.email.nowAllConfirmed}` : body,
+          fill(t.email.status, { link: siteUrl() + orderStatusUrl(order) }),
+          t.email.thanks,
+        ].join("\n\n"),
+      },
+    },
+  ]);
+}

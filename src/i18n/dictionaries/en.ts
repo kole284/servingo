@@ -355,6 +355,13 @@ const en: Dictionary = {
     rejectedSubject: "Order {code}: we will contact you",
     rejectedText: "{restaurant} cannot take its part of order {code}. We will contact you soon to arrange another restaurant or a refund for that part.",
     rejectedRest: "The rest of the order stands.",
+    replacedSubject: "Order {code}: we arranged a replacement",
+    replacedText: "for the part of order {code} that {restaurant} was to prepare, we arranged another restaurant at the same price. The time stays the same: {slot}.",
+    refundedSubject: "Order {code}: part of it is cancelled",
+    refundedCardText: "the {restaurant} part of order {code} is cancelled. We are returning {amount} to the card you paid with.",
+    refundedInvoiceText: "the {restaurant} part of order {code} is cancelled and will not be on your company's monthly invoice ({amount}).",
+    refundedAllText: "The other parts of the order still stand.",
+    nowAllConfirmed: "The whole order is now confirmed.",
   },
   contact: {
     title: "Contact",

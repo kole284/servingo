@@ -5,6 +5,7 @@ import type { BillStatus } from "@/generated/prisma/client";
 import { prisma } from "./db";
 import {
   notifyBillRejected,
+  notifyBillResolved,
   notifyConfirmOverdue,
   notifyConfirmReminder,
   notifyRestaurantsConfirmed,
@@ -53,13 +54,16 @@ export async function moveBill(id: string, orderId: string, from: BillStatus, fu
   if (moved.count === 1 && next === "confirmed") await tellCustomerIfAllConfirmed(orderId);
 }
 
-/** Once every restaurant has confirmed (Servingo's own drinks bill needs no confirmation), the customer is told, once. */
-async function tellCustomerIfAllConfirmed(orderId: string) {
+/**
+ * Once every restaurant has confirmed (Servingo's own drinks bill needs no confirmation), the customer is told, once.
+ * `silent` records it without the email, for when another email already says so; returns whether it happened now.
+ */
+async function tellCustomerIfAllConfirmed(orderId: string, silent = false) {
   // A rejected bill holds this back until Servingo settles it (another restaurant, or a refund for that part).
   const waiting = await prisma.bill.count({
     where: { orderId, restaurantId: { not: null }, OR: [{ status: "new" }, { status: "rejected", resolvedAt: null }] },
   });
-  if (waiting > 0) return;
+  if (waiting > 0) return false;
   // Nothing to announce when every restaurant part was cancelled.
   const going = await prisma.bill.count({
     where: {
@@ -68,11 +72,14 @@ async function tellCustomerIfAllConfirmed(orderId: string) {
       OR: [{ status: { in: ["confirmed", "ready", "delivered", "picked_up"] } }, { status: "rejected", resolution: "other_restaurant" }],
     },
   });
-  if (going === 0) return;
+  if (going === 0) return false;
   const first = await prisma.order.updateMany({ where: { id: orderId, restaurantsConfirmedAt: null }, data: { restaurantsConfirmedAt: new Date() } });
-  if (first.count === 0) return;
-  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderWithBills });
-  await notifyRestaurantsConfirmed(order);
+  if (first.count === 0) return false;
+  if (!silent) {
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderWithBills });
+    await notifyRestaurantsConfirmed(order);
+  }
+  return true;
 }
 
 /** "Ne mogu da prihvatim": only a bill that is still waiting for confirmation can be turned down. */
@@ -142,6 +149,14 @@ export async function resolveRejectedBill(id: string, resolution: BillResolution
     },
   });
   if (done.count === 0) return;
-  const bill = await prisma.bill.findUniqueOrThrow({ where: { id }, select: { orderId: true } });
-  await tellCustomerIfAllConfirmed(bill.orderId);
+  const { orderId } = await prisma.bill.findUniqueOrThrow({ where: { id }, select: { orderId: true } });
+  if (resolution === "restaurant_accepted") {
+    await tellCustomerIfAllConfirmed(orderId);
+    return;
+  }
+  // One email to the customer: what was arranged, and that the order now stands if it does.
+  const allConfirmed = await tellCustomerIfAllConfirmed(orderId, true);
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderWithBills });
+  const bill = order.bills.find((b) => b.id === id);
+  if (bill) await notifyBillResolved(order, bill, resolution, allConfirmed);
 }
