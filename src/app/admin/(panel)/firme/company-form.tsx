@@ -13,6 +13,8 @@ type Company = {
   emailDomain: string | null;
   feePercent: number | null;
   isActive: boolean;
+  managerEmails: string[];
+  monthlyLimitRsd: number | null;
   members: { email: string }[];
 };
 
@@ -50,6 +52,27 @@ export function CompanyForm({ company, defaultFee }: { company?: Company; defaul
           className="border border-line bg-bg px-5 py-3 text-base focus:border-ink focus:outline-none"
         />
       </label>
+      <label className="flex flex-col gap-2">
+        <span className="text-[15px] font-medium">Menadžeri firme (jedan email po redu)</span>
+        <textarea
+          name="managers"
+          rows={2}
+          defaultValue={company?.managerEmails.join("\n")}
+          className="border border-line bg-bg px-5 py-3 text-base focus:border-ink focus:outline-none"
+        />
+      </label>
+      <Hint>
+        Menadžer se prijavljuje na /nalog i vidi panel firme: potrošnju po zaposlenom, listu zaposlenih, mesečni limit i fakture. Može i
+        da poručuje.
+      </Hint>
+      <Field
+        label="Mesečni limit po zaposlenom (din), prazno: bez limita"
+        name="monthlyLimitRsd"
+        type="number"
+        min={1}
+        defaultValue={company?.monthlyLimitRsd ?? undefined}
+      />
+      <Hint>Menadžer firme može sam da promeni limit u svom panelu.</Hint>
       <Check name="isActive" label="Firma može da poručuje na fakturu" defaultChecked={company?.isActive ?? true} />
     </AdminForm>
   );

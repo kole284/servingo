@@ -68,6 +68,16 @@ export const serviceLabel = (id: ServiceId, t: Dictionary) => t.services[id];
 export const slotLabel = (hour: number) =>
   TIME_SLOTS.find((slot) => slot.hour === hour)?.label ?? `${pad(hour)}:00`;
 
+/** "Novembar 2026" for "2026-11". */
+export function formatMonth(month: string, locale: Locale) {
+  const [y, m] = month.split("-").map(Number);
+  const text = new Intl.DateTimeFormat(INTL_LOCALE[locale], { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(y, m - 1, 1)),
+  );
+  // Serbian adds a period after the year ("novembar 2026."), which reads oddly as a heading.
+  return (text.charAt(0).toUpperCase() + text.slice(1)).replace(/\.$/, "");
+}
+
 export function formatDate(isoDate: string, locale: Locale) {
   const [y, m, d] = isoDate.split("-").map(Number);
   const text = new Intl.DateTimeFormat(INTL_LOCALE[locale], {

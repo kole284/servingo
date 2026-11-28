@@ -8,6 +8,7 @@ import { SERVINGO_SELLER, priceBills } from "@/lib/pricing";
 import { toMenuItem } from "./catalog";
 import { prisma } from "./db";
 import { findCompany, isTrusted } from "./company";
+import { spentThisMonth } from "./company-month";
 import { notifyPaidOrder, notifyRefundNeeded, orderStatusUrl } from "./notifications";
 import { findPromo, recordRedemption } from "./promo";
 import { paymentProvider, type PaymentResult } from "./payments";
@@ -51,6 +52,8 @@ export type OrderError =
   | { code: "company_invalid" }
   | { code: "company_email" }
   | { code: "company_unverified" }
+  /** The employee's monthly limit on the company invoice; `left` is what they may still order this month. */
+  | { code: "company_limit"; left: number }
   | { code: "payments_unavailable" };
 
 const MAX_LINES = 100;
@@ -210,6 +213,12 @@ export async function createOrder({
   if (fields.length > 0) errors.push({ code: "invalid_details", fields });
   // The email must have been proved with a mailed code on this browser, not just typed.
   if (company && !(await isTrusted(company.id, customer.email))) errors.push({ code: "company_unverified" });
+  if (company?.monthlyLimitRsd) {
+    const spent = await spentThisMonth(company.id, customer.email);
+    if (spent + quote.total > company.monthlyLimitRsd) {
+      errors.push({ code: "company_limit", left: Math.max(0, company.monthlyLimitRsd - spent) });
+    }
+  }
   if (errors.length > 0) return { ok: false, errors, catalog };
   if (quote.total !== expectedTotal) return { ok: false, errors: [{ code: "price_changed", total: quote.total }], catalog };
 

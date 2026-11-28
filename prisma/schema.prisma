@@ -392,26 +392,30 @@ model PromoPayout {
 /// A company that orders on monthly invoice. Its employees order with the company's code and their own email,
 /// which must be on the member list or on the company's email domain.
 model Company {
-  id           String           @id @default(cuid())
-  name         String
-  pib          String           @unique
-  mb           String
-  address      String
+  id              String             @id @default(cuid())
+  name            String
+  pib             String             @unique
+  mb              String
+  address         String
   /// Gets a copy of every order and the monthly invoice.
-  billingEmail String           @map("billing_email")
+  billingEmail    String             @map("billing_email")
   /// Given to employees, e.g. "FIRMA-7K3Q".
-  orderCode    String           @unique @map("order_code")
+  orderCode       String             @unique @map("order_code")
   /// Anyone with an email on this domain (e.g. "firma.rs") may order; null for the member list only.
-  emailDomain  String?          @map("email_domain")
+  emailDomain     String?            @map("email_domain")
   /// Overrides Settings.companyFeePercent for this company; null for the default.
-  feePercent   Int?             @map("fee_percent")
-  isActive     Boolean          @default(true) @map("is_active")
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
-  members      CompanyMember[]
-  orders       Order[]
-  invoices     CompanyInvoice[]
-  emailCodes   CompanyEmailCode[]
-  employees    CompanyEmployee[]
+  feePercent      Int?               @map("fee_percent")
+  isActive        Boolean            @default(true) @map("is_active")
+  /// Emails (lower case) that see the company's panel: spending, employees, limit, invoices. They may order too.
+  managerEmails   String[]           @default([]) @map("manager_emails")
+  /// Most one employee may order on the invoice in a month; null for no limit.
+  monthlyLimitRsd Int?               @map("monthly_limit_rsd")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  members         CompanyMember[]
+  orders          Order[]
+  invoices        CompanyInvoice[]
+  emailCodes      CompanyEmailCode[]
+  employees       CompanyEmployee[]
 
   @@map("companies")
 }
@@ -453,17 +457,17 @@ model CompanyInvoice {
 /// An employee who signed in with a mailed code: their saved details for checkout.
 /// Separate from CompanyMember, which is the admin's list of who may order.
 model CompanyEmployee {
-  id           String    @id @default(cuid())
-  companyId    String    @map("company_id")
+  id           String   @id @default(cuid())
+  companyId    String   @map("company_id")
   /// Stored in lower case.
   email        String
   name         String?
   phone        String?
   address      String?
   city         String?
-  lastSignInAt DateTime  @default(now()) @map("last_sign_in_at") @db.Timestamptz(6)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lastSignInAt DateTime @default(now()) @map("last_sign_in_at") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, email])
   @@map("company_employees")

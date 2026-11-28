@@ -11,7 +11,7 @@ import { sign, safeEqual, verify } from "./signing";
 export type CompanyCheck =
   | {
       ok: true;
-      company: { id: string; name: string; pib: string; mb: string; address: string; billingEmail: string };
+      company: { id: string; name: string; pib: string; mb: string; address: string; billingEmail: string; monthlyLimitRsd: number | null };
       feePercent: number;
     }
   | { ok: false; reason: "company_invalid" | "company_email" };
@@ -19,9 +19,11 @@ export type CompanyCheck =
 /** The part after @, in lower case: "Ana@Firma.RS" → "firma.rs". */
 const domainOf = (email: string) => email.trim().toLowerCase().split("@")[1] ?? "";
 
-/** On the member list (already filtered to this email) or on the company's email domain. */
-const mayOrder = (company: { emailDomain: string | null; members: unknown[] }, email: string) =>
-  company.members.length > 0 || (!!company.emailDomain && domainOf(email) === company.emailDomain);
+/** A manager, on the member list (already filtered to this email) or on the company's email domain. */
+const mayOrder = (company: { emailDomain: string | null; managerEmails: string[]; members: unknown[] }, email: string) =>
+  company.managerEmails.includes(email) ||
+  company.members.length > 0 ||
+  (!!company.emailDomain && domainOf(email) === company.emailDomain);
 
 /**
  * Whether this employee may order on the company's invoice: the company's code, and an email that is
@@ -40,8 +42,8 @@ export async function findCompany(rawCode: string | undefined, rawEmail: string 
   ]);
   if (!company || !company.isActive) return { ok: false, reason: "company_invalid" };
   if (!email || !mayOrder(company, email)) return { ok: false, reason: "company_email" };
-  const { id, name, pib, mb, address, billingEmail } = company;
-  return { ok: true, company: { id, name, pib, mb, address, billingEmail }, feePercent: company.feePercent ?? settings.companyFeePercent };
+  const { id, name, pib, mb, address, billingEmail, monthlyLimitRsd } = company;
+  return { ok: true, company: { id, name, pib, mb, address, billingEmail, monthlyLimitRsd }, feePercent: company.feePercent ?? settings.companyFeePercent };
 }
 
 // ── Email check ────────────────────────────────────────────────────────────────
@@ -146,6 +148,8 @@ export async function checkCompanyCode(companyId: string, rawEmail: string, rawC
 
 export type Employee = {
   email: string;
+  /** Sees the company's panel at /nalog/firma. */
+  isManager: boolean;
   company: { id: string; name: string; orderCode: string; feePercent: number };
   profile: { name: string | null; phone: string | null; address: string | null; city: string | null };
 };
@@ -168,6 +172,7 @@ export async function getEmployee(): Promise<Employee | null> {
   if (!company || !company.isActive || !mayOrder(company, trust.email)) return null;
   return {
     email: trust.email,
+    isManager: company.managerEmails.includes(trust.email),
     company: { id: company.id, name: company.name, orderCode: company.orderCode, feePercent: company.feePercent ?? settings.companyFeePercent },
     profile: profile ?? { name: null, phone: null, address: null, city: null },
   };
@@ -182,7 +187,7 @@ export async function companiesFor(rawEmail: string) {
   const email = normalizeEmail(rawEmail);
   if (!email.includes("@")) return [];
   return prisma.company.findMany({
-    where: { isActive: true, OR: [{ members: { some: { email } } }, { emailDomain: domainOf(email) }] },
+    where: { isActive: true, OR: [{ managerEmails: { has: email } }, { members: { some: { email } } }, { emailDomain: domainOf(email) }] },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
