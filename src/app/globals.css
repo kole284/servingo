@@ -6,12 +6,12 @@
   --color-ink: #000000;
   --color-muted: #6e6e6e;
   --color-line: #e4e4e4;
-  --color-accent: #ff5b19;
-  --color-accent-soft: #fff1ea;
+  --color-accent: #db7e13;
+  --color-accent-soft: #fdf3e6;
 
-  /* Buttons and selected states: a lighter orange than the logo, with bold white text. */
-  --color-cta: #ff7a33;
-  --color-cta-strong: #f2691f;
+  /* Buttons and selected states: the brand amber with bold white text. */
+  --color-cta: #db7e13;
+  --color-cta-strong: #c56f0e;
   --color-on-cta: #ffffff;
 
   --font-sans: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
