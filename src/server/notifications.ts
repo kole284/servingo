@@ -390,7 +390,13 @@ export async function notifyBillRejected(order: OrderWithBills, bill: Restaurant
 export async function notifyBillResolved(order: OrderWithBills, bill: Bill, resolution: "other_restaurant" | "refunded", allConfirmed: boolean) {
   const locale = parseLocale(order.locale);
   const t = dictionaryFor(locale);
-  const values = { code: order.publicCode, restaurant: bill.sellerName, slot: slotText(order, locale), amount: formatPrice(bill.totalRsd, locale, t) };
+  const values = {
+    code: order.publicCode,
+    restaurant: bill.sellerName,
+    replacement: bill.replacementName ?? "",
+    slot: slotText(order, locale),
+    amount: formatPrice(bill.totalRsd, locale, t),
+  };
   // Something else in the order still goes ahead: a restaurant bill that counts, or Servingo's drinks.
   const othersGoing = order.bills.some((other) => other.id !== bill.id && (other.status !== "rejected" || other.resolution === "other_restaurant"));
   const body =

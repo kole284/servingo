@@ -7,7 +7,7 @@ const OPTIONS = [
   {
     value: "other_restaurant",
     label: "Drugi restoran preuzima",
-    hint: "Po istoj ceni. Deo ostaje na računu i na fakturi firme. Upiši koji restoran i šta je dogovoreno.",
+    hint: "Po istoj ceni. Deo ostaje na računu i na fakturi firme. Upiši naziv restorana ispod.",
   },
   {
     value: "refunded",
@@ -39,6 +39,10 @@ export function ResolveForm({ billId }: { billId: string }) {
           </label>
         ))}
       </fieldset>
+      <label className="flex flex-col gap-1 text-[14px]">
+        Restoran koji preuzima (vidi ga kupac, samo za „Drugi restoran preuzima“)
+        <input name="zamena" maxLength={120} className="h-10 border border-line bg-bg px-3 text-[15px]" />
+      </label>
       <label className="flex flex-col gap-1 text-[14px]">
         Napomena (vidi je samo Servingo)
         <textarea name="napomena" rows={2} maxLength={500} className="border border-line bg-bg px-3 py-2 text-[15px]" />

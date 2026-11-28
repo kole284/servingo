@@ -61,7 +61,7 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
           : bill.resolution === "refunded"
             ? t.order.restaurantRefunded
             : t.order.restaurantRejected,
-        { restaurant: bill.sellerName },
+        { restaurant: bill.sellerName, replacement: bill.replacementName ?? "" },
       ),
     );
   const confirmedNote = order.restaurantsConfirmedAt ? t.order.restaurantsConfirmed : t.order.restaurantsWaiting;

@@ -103,6 +103,7 @@ export default async function OrderPage({ params }: PageProps<"/admin/porudzbine
                 {bill.resolution && bill.resolvedAt && (
                   <p className="font-medium">
                     Rešeno {dateTime(bill.resolvedAt)}: {RESOLUTION[bill.resolution]}
+                    {bill.replacementName && <>: {bill.replacementName}</>}
                     {bill.resolutionNote && <span className="font-normal">. {bill.resolutionNote}</span>}
                   </p>
                 )}

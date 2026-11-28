@@ -309,6 +309,8 @@ model Bill {
   /// How Servingo settled a rejected bill; null while it still needs handling.
   resolution         BillResolution?
   resolutionNote     String?        @map("resolution_note")
+  /// The restaurant that took over a rejected bill, as the customer sees it in the email and on the order page.
+  replacementName    String?        @map("replacement_name")
   resolvedAt         DateTime?      @map("resolved_at") @db.Timestamptz(6)
   /// Filled once invoicing is decided (open question 2 in the plan).
   invoiceNumber      String?        @map("invoice_number")

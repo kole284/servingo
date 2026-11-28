@@ -12,7 +12,12 @@ export async function advanceBill(billId: string, from: BillStatus) {
 export type ResolveState = { ok: boolean; error?: string } | null;
 
 export async function resolveBill(billId: string, _: ResolveState, form: FormData): Promise<ResolveState> {
-  const result = await resolveBillAsAdmin(billId, String(form.get("resenje") ?? ""), String(form.get("napomena") ?? ""));
+  const result = await resolveBillAsAdmin(
+    billId,
+    String(form.get("resenje") ?? ""),
+    String(form.get("napomena") ?? ""),
+    String(form.get("zamena") ?? ""),
+  );
   if (result.ok) refresh();
   return result;
 }

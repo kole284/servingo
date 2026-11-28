@@ -123,11 +123,16 @@ export async function listBillsToWatch() {
 
 const RESOLUTIONS: BillResolution[] = ["restaurant_accepted", "other_restaurant", "refunded"];
 
-/** Admin's answer to a rejected bill; another restaurant needs a note saying which one and what was agreed. */
-export async function resolveBillAsAdmin(billId: string, resolution: string, note: string): Promise<{ ok: boolean; error?: string }> {
+/** Admin's answer to a rejected bill; another restaurant needs its name, which the customer is told. */
+export async function resolveBillAsAdmin(
+  billId: string,
+  resolution: string,
+  note: string,
+  replacement: string,
+): Promise<{ ok: boolean; error?: string }> {
   await requireAdmin();
   if (!RESOLUTIONS.includes(resolution as BillResolution)) return { ok: false, error: "Izaberi kako je rešeno." };
-  if (resolution === "other_restaurant" && !note.trim()) return { ok: false, error: "Upiši koji restoran preuzima i šta je dogovoreno." };
-  await resolveRejectedBill(billId, resolution as BillResolution, note);
+  if (resolution === "other_restaurant" && !replacement.trim()) return { ok: false, error: "Upiši naziv restorana koji preuzima; kupac ga vidi." };
+  await resolveRejectedBill(billId, resolution as BillResolution, note, replacement);
   return { ok: true };
 }

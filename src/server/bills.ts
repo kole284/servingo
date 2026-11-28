@@ -136,14 +136,16 @@ export async function checkConfirmations(now = new Date()) {
  * Servingo settles a bill the restaurant turned down. "restaurant_accepted" puts it back to confirmed;
  * the other two keep it rejected and record what was arranged. Then the customer may get the "all confirmed" email.
  */
-export async function resolveRejectedBill(id: string, resolution: BillResolution, rawNote: string) {
+export async function resolveRejectedBill(id: string, resolution: BillResolution, rawNote: string, rawReplacement = "") {
   const note = rawNote.trim().slice(0, 500) || null;
+  const replacementName = resolution === "other_restaurant" ? rawReplacement.trim().slice(0, 120) || null : null;
   const now = new Date();
   const done = await prisma.bill.updateMany({
     where: { id, status: "rejected", resolvedAt: null },
     data: {
       resolution,
       resolutionNote: note,
+      replacementName,
       resolvedAt: now,
       ...(resolution === "restaurant_accepted" ? { status: "confirmed" as const, confirmedAt: now } : {}),
     },
