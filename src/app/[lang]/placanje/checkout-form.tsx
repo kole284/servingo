@@ -46,14 +46,24 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function CheckoutForm() {
+/** A signed-in company employee: checkout starts on the company invoice with their saved details. */
+export type CheckoutEmployee = {
+  email: string;
+  name: string | null;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  company: AppliedCompany;
+};
+
+export function CheckoutForm({ employee }: { employee?: CheckoutEmployee }) {
   const { locale, t, href } = useI18n();
   const raw = useCart();
   const config = useConfig();
   const { date, hour } = raw.booking;
   // The homepage choice (step 04) is the default; changing it here updates the saved booking.
   const method: Method = raw.booking.method ?? "dostava";
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(() => (employee?.city && config.deliveryCities.includes(employee.city) ? employee.city : ""));
   const outsideArea = city === "drugo";
   const [result, dispatch, pending] = useActionState(placeOrder, null);
   // A promo code the server accepted, with the order attempt it was applied after.
@@ -64,8 +74,10 @@ export function CheckoutForm() {
   const promo = applied && !(promoRefused && applied.after !== result) ? applied.promo : null;
   const setPromo = (next: AppliedPromo | null) => setApplied(next ? { promo: next, after: result } : null);
   // Card, or the company's monthly invoice once its code and the employee's email were accepted.
-  const [paying, setPaying] = useState<"kartica" | "faktura">("kartica");
-  const [checkedCompany, setCheckedCompany] = useState<{ company: AppliedCompany; after: PlaceOrderResult } | null>(null);
+  const [paying, setPaying] = useState<"kartica" | "faktura">(employee ? "faktura" : "kartica");
+  const [checkedCompany, setCheckedCompany] = useState<{ company: AppliedCompany; after: PlaceOrderResult } | null>(
+    employee ? { company: employee.company, after: null } : null,
+  );
   // Same as the promo code: a refused order (code gone, email no longer allowed or not proved) asks for it again.
   const companyRefused =
     !!result &&
@@ -213,9 +225,9 @@ export function CheckoutForm() {
         </Section>
 
         <Section title={t.checkout.delivery}>
-          <Field label={t.checkout.name} name="ime" autoComplete="name" required />
+          <Field label={t.checkout.name} name="ime" autoComplete="name" required defaultValue={employee?.name ?? undefined} />
           {cart.needsAddress ? (
-            <Field label={t.checkout.address} name="adresa" autoComplete="street-address" required />
+            <Field label={t.checkout.address} name="adresa" autoComplete="street-address" required defaultValue={employee?.address ?? undefined} />
           ) : (
             !outsideArea && (
               <p className="text-[15px] text-muted">
@@ -234,8 +246,8 @@ export function CheckoutForm() {
             </p>
           )}
           <div className="grid gap-5 md:grid-cols-2">
-            <Field label={t.checkout.email} name="email" type="email" autoComplete="email" required />
-            <Field label={t.checkout.phone} name="telefon" type="tel" autoComplete="tel" required />
+            <Field label={t.checkout.email} name="email" type="email" autoComplete="email" required defaultValue={employee?.email} />
+            <Field label={t.checkout.phone} name="telefon" type="tel" autoComplete="tel" required defaultValue={employee?.phone ?? undefined} />
           </div>
         </Section>
 
@@ -280,6 +292,7 @@ export function CheckoutForm() {
             <CompanyField
               applied={company}
               onChange={setCompany}
+              signedIn={employee && company?.code === employee.company.code ? employee.email : undefined}
               email={() => String(new FormData(formRef.current ?? undefined).get("email") ?? "")}
             />
           )}
@@ -418,12 +431,15 @@ function CompanyField({
   applied,
   onChange,
   email,
+  signedIn,
 }: {
   applied: AppliedCompany | null;
   onChange: (company: AppliedCompany | null) => void;
   email: () => string;
+  /** The employee's email when the company comes from their account rather than a typed code. */
+  signedIn?: string;
 }) {
-  const { t, locale } = useI18n();
+  const { t, locale, href } = useI18n();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -434,6 +450,7 @@ function CompanyField({
   if (applied) {
     return (
       <div className="flex flex-col gap-2 border-l-2 border-cta bg-accent-soft px-4 py-3 text-[15px]">
+        {signedIn && <p className="font-medium">{fill(t.account.checkoutSignedIn, { email: signedIn, company: applied.name })}</p>}
         <p>{fill(t.checkout.companyApplied, { name: applied.name, percent: String(applied.feePercent) })}</p>
         <button type="button" onClick={() => onChange(null)} className="self-start font-medium underline underline-offset-4">
           {t.checkout.companyRemove}
@@ -509,7 +526,10 @@ function CompanyField({
         </button>
       </div>
       <p id="firma-pomoc" className="text-sm text-muted">
-        {t.checkout.companyCodeHint}
+        {t.checkout.companyCodeHint}{" "}
+        <Link href={href("/nalog")} className="text-ink underline underline-offset-4">
+          {t.account.checkoutHasAccount}
+        </Link>
       </p>
 
       {sentTo && (
