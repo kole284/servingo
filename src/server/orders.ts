@@ -311,13 +311,13 @@ export async function createOrder({
 export const effectiveStatus = (order: { status: string; expiresAt: Date }) =>
   order.status === "pending_payment" && order.expiresAt <= new Date() ? "cancelled" : order.status;
 
-const orderWithBills = {
+export const orderWithBills = {
   bills: {
     // Bills of one order share a timestamp; restaurants first, Servingo's drinks bill last.
     orderBy: [{ createdAt: "asc" }, { restaurantId: { sort: "asc", nulls: "last" } }],
     include: {
       items: { orderBy: { sortOrder: "asc" } },
-      restaurant: { select: { pickupAddress: true, city: true, orderEmail: true, phone: true } },
+      restaurant: { select: { pickupAddress: true, city: true, orderEmail: true, phone: true, openingHours: true } },
     },
   },
   company: { select: { name: true, billingEmail: true } },

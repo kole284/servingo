@@ -1,3 +1,4 @@
+import { billCounts } from "@/lib/bill-counts";
 import { isConfirmed } from "@/lib/order-status";
 import { Suspense } from "react";
 import type { Metadata } from "next";
@@ -49,6 +50,26 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
     refunded: t.order.refundedText,
   }[status];
   const canPay = status === "pending_payment" || status === "payment_failed";
+  // Where the restaurants are with confirming, for an order that reached them.
+  // A turned-down part reads "we will contact you" until Servingo settles it, then says what was arranged.
+  const rejected = order.bills
+    .filter((bill) => bill.status === "rejected")
+    .map((bill) =>
+      fill(
+        bill.resolution === "other_restaurant"
+          ? t.order.restaurantReplaced
+          : bill.resolution === "refunded"
+            ? t.order.restaurantRefunded
+            : t.order.restaurantRejected,
+        { restaurant: bill.sellerName, replacement: bill.replacementName ?? "" },
+      ),
+    );
+  const confirmedNote = order.restaurantsConfirmedAt ? t.order.restaurantsConfirmed : t.order.restaurantsWaiting;
+  // Every restaurant part cancelled: only that is said, not that the restaurants confirmed.
+  const anyGoing = order.bills.some((bill) => bill.restaurantId && billCounts(bill));
+  const restaurantNote = !isConfirmed(status)
+    ? null
+    : [...rejected, ...(anyGoing && (rejected.length === 0 || order.restaurantsConfirmedAt) ? [confirmedNote] : [])].join(" ");
 
   return (
     <PageShell title={fill(t.order.title, { code: order.publicCode })}>
@@ -58,6 +79,7 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
           <div role="status" className={`border-l-2 px-4 py-3 ${isConfirmed(status) ? "border-cta bg-accent-soft" : "border-ink bg-surface"}`}>
             <p className="text-lg font-medium">{t.order.status[status]}</p>
             <p className="mt-1 text-[15px]">{text}</p>
+            {restaurantNote && <p className="mt-2 text-[15px] font-medium">{restaurantNote}</p>}
           </div>
 
           <div className="flex flex-col gap-1">

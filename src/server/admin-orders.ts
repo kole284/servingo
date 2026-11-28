@@ -2,7 +2,8 @@ import { CONFIRMED_STATUSES, isConfirmed } from "@/lib/order-status";
 import "server-only";
 import type { Prisma, Unit } from "@/generated/prisma/client";
 import { requireAdmin } from "./admin";
-import { nextBillStatus } from "./bills";
+import type { BillResolution } from "@/generated/prisma/client";
+import { moveBill, resolveRejectedBill } from "./bills";
 import { prisma } from "./db";
 
 export type OrderFilter = { date?: string; status?: string };
@@ -62,8 +63,7 @@ export async function advanceBillAsAdmin(billId: string, from: Prisma.BillGetPay
   await requireAdmin();
   const bill = await prisma.bill.findUnique({ where: { id: billId }, include: { order: { select: { status: true } } } });
   if (!bill || !isConfirmed(bill.order.status) || bill.status !== from) return;
-  const next = nextBillStatus(bill);
-  if (next) await prisma.bill.updateMany({ where: { id: billId, status: from }, data: { status: next } });
+  await moveBill(bill.id, bill.orderId, bill.status, bill.fulfilment);
 }
 
 /**
@@ -91,4 +91,48 @@ export async function drinksForDay(date: string) {
     totals.set(key, total);
   }
   return { totals: [...totals.values()].sort((a, b) => a.name.localeCompare(b.name, "sr")), bills };
+}
+
+/**
+ * Bills Servingo has to watch: still waiting for the restaurant's confirmation, or turned down by it
+ * for a delivery day that has not passed. Oldest deadline first.
+ */
+export async function listBillsToWatch() {
+  await requireAdmin();
+  const today = new Date(new Date().toISOString().slice(0, 10));
+  return prisma.bill.findMany({
+    where: {
+      restaurantId: { not: null },
+      order: { status: { in: [...CONFIRMED_STATUSES] }, deliveryDate: { gte: today } },
+      OR: [{ status: "new" }, { status: "rejected", resolvedAt: null }],
+    },
+    orderBy: [{ status: "asc" }, { confirmBy: "asc" }],
+    select: {
+      id: true,
+      status: true,
+      sellerName: true,
+      confirmBy: true,
+      remindedAt: true,
+      escalatedAt: true,
+      rejectReason: true,
+      restaurant: { select: { phone: true } },
+      order: { select: { publicCode: true, deliveryDate: true, slotHour: true, customerName: true, phone: true } },
+    },
+  });
+}
+
+const RESOLUTIONS: BillResolution[] = ["restaurant_accepted", "other_restaurant", "refunded"];
+
+/** Admin's answer to a rejected bill; another restaurant needs its name, which the customer is told. */
+export async function resolveBillAsAdmin(
+  billId: string,
+  resolution: string,
+  note: string,
+  replacement: string,
+): Promise<{ ok: boolean; error?: string }> {
+  await requireAdmin();
+  if (!RESOLUTIONS.includes(resolution as BillResolution)) return { ok: false, error: "Izaberi kako je rešeno." };
+  if (resolution === "other_restaurant" && !replacement.trim()) return { ok: false, error: "Upiši naziv restorana koji preuzima; kupac ga vidi." };
+  await resolveRejectedBill(billId, resolution as BillResolution, note, replacement);
+  return { ok: true };
 }

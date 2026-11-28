@@ -4,7 +4,9 @@ import { dictionaryFor } from "@/i18n/server";
 import { formatDate, slotLabel } from "@/lib/booking";
 import { formatPrice, formatQuantity } from "@/lib/menu";
 import { prisma } from "./db";
+import { confirmDeadline, parseHours } from "@/lib/opening-hours";
 import { sendMail, type Mail } from "./mail";
+import { sendSms } from "./sms";
 import type { OrderWithBills } from "./orders";
 import { sign } from "./signing";
 
@@ -130,10 +132,23 @@ function restaurantMail(order: OrderWithBills, bill: Bill & { restaurant: NonNul
         `Dostava: ${priceSr(bill.deliveryFeeRsd)}`,
         `Ukupno za račun: ${priceSr(bill.totalRsd)}`,
       ].join("\n"),
-      `Potvrdi porudžbinu i javi kad je spremna: ${siteUrl()}${billUrl(bill.id)}`,
+      bill.confirmBy
+        ? `Potvrdi porudžbinu najkasnije do ${deadlineText(bill.confirmBy)} (15 minuta radnog vremena), ili javi da ne možeš da je prihvatiš: ${siteUrl()}${billUrl(bill.id)}`
+        : `Potvrdi porudžbinu i javi kad je spremna: ${siteUrl()}${billUrl(bill.id)}`,
     ].join("\n\n"),
   };
 }
+
+/** "Sreda, 2. decembar u 08:10", in Belgrade time. */
+const DEADLINE = new Intl.DateTimeFormat("sr-Latn", {
+  timeZone: "Europe/Belgrade",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const deadlineText = (at: Date) => DEADLINE.format(at);
 
 function servingoDrinksMail(order: OrderWithBills, to: string, bills: Bill[]): Mail {
   return {
@@ -161,20 +176,51 @@ const REFUND_REASONS = {
   amount: "iznos uplate se ne slaže sa iznosom porudžbine",
 };
 
-async function deliver(order: OrderWithBills, mails: { mail: Mail; recipient: "customer" | "restaurant" | "servingo"; template: string; billId?: string }[]) {
+type Outgoing = { recipient: "customer" | "restaurant" | "servingo"; template: string; billId?: string } & (
+  | { mail: Mail; sms?: undefined }
+  | { sms: { to: string; text: string }; mail?: undefined }
+);
+
+/**
+ * Sends each message by email or SMS and logs it. One place for every channel, so Viber can be added here
+ * later (with SMS as its fallback) without touching the messages themselves.
+ */
+async function deliver(order: { id: string }, messages: Outgoing[]) {
   await Promise.all(
-    mails.map(async ({ mail, recipient, template, billId }) => {
-      const { status, error } = await sendMail(mail);
+    messages.map(async ({ mail, sms, recipient, template, billId }) => {
+      const { status, error } = mail ? await sendMail(mail) : await sendSms(sms!.to, sms!.text);
       await prisma.notification.create({
-        data: { orderId: order.id, billId, recipient, toEmail: mail.to, template, status, error },
+        data: { orderId: order.id, billId, recipient, toEmail: mail ? mail.to : sms!.to, channel: mail ? "email" : "sms", template, status, error },
       });
     }),
   );
 }
 
+/** Sets each restaurant bill's confirmation deadline once: 15 minutes of that restaurant's opening hours from now. */
+async function startConfirmationClock(order: OrderWithBills) {
+  const now = new Date();
+  for (const bill of order.bills) {
+    if (!bill.restaurant || bill.confirmBy || bill.status !== "new") continue;
+    bill.confirmBy = confirmDeadline(now, parseHours(bill.restaurant.openingHours));
+    await prisma.bill.updateMany({ where: { id: bill.id, confirmBy: null }, data: { confirmBy: bill.confirmBy } });
+  }
+}
+
+/** The SMS a restaurant gets with each new order: short, with the link that confirms it. */
+const restaurantSms = (
+  order: OrderWithBills,
+  bill: Bill & { restaurant: NonNullable<Bill["restaurant"]> },
+  lead: string,
+  withDeadline = true,
+) => ({
+  to: bill.restaurant.phone,
+  text: `${lead} ${order.publicCode}, ${slotText(order, "sr")}.${withDeadline && bill.confirmBy ? ` Potvrdi do ${deadlineText(bill.confirmBy)}:` : ""} ${siteUrl()}${billUrl(bill.id)}`,
+});
+
 /** The customer's confirmation, each restaurant's own bill, and Servingo's list of drinks to buy. */
 export async function notifyPaidOrder(order: OrderWithBills) {
   const settings = await prisma.settings.findUniqueOrThrow({ where: { id: 1 } });
+  await startConfirmationClock(order);
   const drinkBills = order.bills.filter((bill) => bill.hasDrinks);
   await deliver(order, [
     { mail: customerMail(order), recipient: "customer", template: order.company ? "order-invoice" : "order-paid" },
@@ -184,7 +230,15 @@ export async function notifyPaidOrder(order: OrderWithBills) {
       : []),
     ...order.bills.flatMap((bill) =>
       bill.restaurant
-        ? [{ mail: restaurantMail(order, { ...bill, restaurant: bill.restaurant }), recipient: "restaurant" as const, template: "bill-new", billId: bill.id }]
+        ? [
+            { mail: restaurantMail(order, { ...bill, restaurant: bill.restaurant }), recipient: "restaurant" as const, template: "bill-new", billId: bill.id },
+            {
+              sms: restaurantSms(order, { ...bill, restaurant: bill.restaurant }, "Servingo: nova porudžbina"),
+              recipient: "restaurant" as const,
+              template: "bill-new",
+              billId: bill.id,
+            },
+          ]
         : [],
     ),
     ...(drinkBills.length > 0
@@ -207,6 +261,161 @@ export async function notifyRefundNeeded(order: OrderWithBills, reason: keyof ty
           `Za porudžbinu ${order.publicCode} treba vratiti novac kupcu: ${REFUND_REASONS[reason]}.`,
           `Iznos porudžbine: ${priceSr(order.totalRsd)}\nTermin: ${slotText(order, "sr")}`,
           buyerText(order),
+        ].join("\n\n"),
+      },
+    },
+  ]);
+}
+
+// ── Restaurant confirmation ────────────────────────────────────────────────────
+
+type RestaurantBill = Bill & { restaurant: NonNullable<Bill["restaurant"]> };
+
+/** The deadline passed without a confirmation: the restaurant is asked again, by email and SMS. */
+export async function notifyConfirmReminder(order: OrderWithBills, bill: RestaurantBill) {
+  const link = `${siteUrl()}${billUrl(bill.id)}`;
+  await deliver(order, [
+    {
+      recipient: "restaurant",
+      template: "bill-reminder",
+      billId: bill.id,
+      mail: {
+        to: bill.restaurant.orderEmail,
+        subject: `Podsetnik: potvrdi porudžbinu ${order.publicCode}`,
+        text: [
+          `Porudžbina ${order.publicCode} za ${bill.sellerName} još nije potvrđena.`,
+          `Termin: ${slotText(order, "sr")}\n${fulfilmentText(order, bill)}`,
+          `Potvrdi je ili javi da ne možeš da je prihvatiš: ${link}`,
+          "Ako ne stigne odgovor, Servingo će te pozvati telefonom.",
+        ].join("\n\n"),
+      },
+    },
+    { recipient: "restaurant", template: "bill-reminder", billId: bill.id, sms: restaurantSms(order, bill, "Servingo podsetnik: potvrdi porudžbinu", false) },
+  ]);
+}
+
+/** Still no answer after the reminder: someone at Servingo calls the restaurant. */
+export async function notifyConfirmOverdue(order: OrderWithBills, bill: RestaurantBill) {
+  const settings = await prisma.settings.findUniqueOrThrow({ where: { id: 1 } });
+  const text = `Restoran ${bill.sellerName} nije potvrdio porudžbinu ${order.publicCode} ni posle podsetnika. Pozovi ga: ${bill.restaurant.phone}.`;
+  await deliver(order, [
+    {
+      recipient: "servingo",
+      template: "bill-overdue",
+      billId: bill.id,
+      mail: {
+        to: settings.servingoOrdersEmail,
+        subject: `Nepotvrđena porudžbina ${order.publicCode}: ${bill.sellerName}`,
+        text: [text, `Termin: ${slotText(order, "sr")}\n${fulfilmentText(order, bill)}`, buyerText(order), `Račun: ${siteUrl()}${billUrl(bill.id)}`].join("\n\n"),
+      },
+    },
+    ...(process.env.SERVINGO_ALERT_PHONE
+      ? [{ recipient: "servingo" as const, template: "bill-overdue", billId: bill.id, sms: { to: process.env.SERVINGO_ALERT_PHONE, text } }]
+      : []),
+  ]);
+}
+
+/** Every restaurant confirmed: the customer hears that the order is on. */
+export async function notifyRestaurantsConfirmed(order: OrderWithBills) {
+  const locale = parseLocale(order.locale);
+  const t = dictionaryFor(locale);
+  await deliver(order, [
+    {
+      recipient: "customer",
+      template: "order-confirmed",
+      mail: {
+        to: order.email,
+        subject: fill(t.email.confirmedSubject, { code: order.publicCode }),
+        text: [
+          fill(t.email.greeting, { name: order.customerName }),
+          fill(t.email.confirmedText, { code: order.publicCode, slot: slotText(order, locale) }),
+          fill(t.email.status, { link: siteUrl() + orderStatusUrl(order) }),
+          t.email.thanks,
+        ].join("\n\n"),
+      },
+    },
+  ]);
+}
+
+/** A restaurant cannot take its part: Servingo finds another restaurant or refunds, and the customer is told we will call. */
+export async function notifyBillRejected(order: OrderWithBills, bill: RestaurantBill, reason: string) {
+  const settings = await prisma.settings.findUniqueOrThrow({ where: { id: 1 } });
+  const locale = parseLocale(order.locale);
+  const t = dictionaryFor(locale);
+  const alert = `Restoran ${bill.sellerName} ne može da prihvati porudžbinu ${order.publicCode}. Razlog: ${reason || "nije naveden"}.`;
+  await deliver(order, [
+    {
+      recipient: "servingo",
+      template: "bill-rejected",
+      billId: bill.id,
+      mail: {
+        to: settings.servingoOrdersEmail,
+        subject: `Odbijena porudžbina ${order.publicCode}: ${bill.sellerName}`,
+        text: [
+          alert,
+          "Javi se kupcu i dogovori drugi restoran ili povraćaj novca za ovaj račun.",
+          `Termin: ${slotText(order, "sr")}\n${fulfilmentText(order, bill)}`,
+          buyerText(order),
+          itemLines(bill, "sr"),
+          `Ukupno za račun: ${priceSr(bill.totalRsd)}`,
+        ].join("\n\n"),
+      },
+    },
+    ...(process.env.SERVINGO_ALERT_PHONE
+      ? [{ recipient: "servingo" as const, template: "bill-rejected", billId: bill.id, sms: { to: process.env.SERVINGO_ALERT_PHONE, text: alert } }]
+      : []),
+    {
+      recipient: "customer",
+      template: "bill-rejected",
+      billId: bill.id,
+      mail: {
+        to: order.email,
+        subject: fill(t.email.rejectedSubject, { code: order.publicCode }),
+        text: [
+          fill(t.email.greeting, { name: order.customerName }),
+          fill(t.email.rejectedText, { code: order.publicCode, restaurant: bill.sellerName }) +
+            // Only when the order has other bills that still go ahead.
+            (order.bills.length > 1 ? ` ${t.email.rejectedRest}` : ""),
+          fill(t.email.status, { link: siteUrl() + orderStatusUrl(order) }),
+        ].join("\n\n"),
+      },
+    },
+  ]);
+}
+
+/**
+ * Servingo settled a part the restaurant turned down: another restaurant makes it, or it is cancelled and refunded.
+ * `allConfirmed` adds that the whole order now stands, instead of a separate "restaurants confirmed" email.
+ */
+export async function notifyBillResolved(order: OrderWithBills, bill: Bill, resolution: "other_restaurant" | "refunded", allConfirmed: boolean) {
+  const locale = parseLocale(order.locale);
+  const t = dictionaryFor(locale);
+  const values = {
+    code: order.publicCode,
+    restaurant: bill.sellerName,
+    replacement: bill.replacementName ?? "",
+    slot: slotText(order, locale),
+    amount: formatPrice(bill.totalRsd, locale, t),
+  };
+  // Something else in the order still goes ahead: a restaurant bill that counts, or Servingo's drinks.
+  const othersGoing = order.bills.some((other) => other.id !== bill.id && (other.status !== "rejected" || other.resolution === "other_restaurant"));
+  const body =
+    resolution === "other_restaurant"
+      ? fill(t.email.replacedText, values)
+      : [fill(order.company ? t.email.refundedInvoiceText : t.email.refundedCardText, values), ...(othersGoing ? [t.email.refundedAllText] : [])].join(" ");
+  await deliver(order, [
+    {
+      recipient: "customer",
+      template: resolution === "other_restaurant" ? "bill-replaced" : "bill-refunded",
+      billId: bill.id,
+      mail: {
+        to: order.email,
+        subject: fill(resolution === "other_restaurant" ? t.email.replacedSubject : t.email.refundedSubject, values),
+        text: [
+          fill(t.email.greeting, { name: order.customerName }),
+          allConfirmed ? `${body} ${t.email.nowAllConfirmed}` : body,
+          fill(t.email.status, { link: siteUrl() + orderStatusUrl(order) }),
+          t.email.thanks,
         ].join("\n\n"),
       },
     },

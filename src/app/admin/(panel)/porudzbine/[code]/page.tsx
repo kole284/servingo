@@ -10,11 +10,18 @@ import { billUrl, orderStatusUrl } from "@/server/notifications";
 import { effectiveStatus } from "@/server/orders";
 import { AdminPage, BILL_STATUS, Badge, Cell, ORDER_STATUS, Table } from "../../../ui";
 import { advanceBill } from "../actions";
+import { ResolveForm } from "./resolve-form";
 
 const t = dictionaryFor("sr");
 const price = (amount: number) => formatPrice(amount, "sr", t);
 const dateTime = (date: Date) =>
   new Intl.DateTimeFormat("sr-Latn-RS", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Belgrade" }).format(date);
+
+const RESOLUTION = {
+  restaurant_accepted: "Restoran ipak prihvatio",
+  other_restaurant: "Preuzeo drugi restoran",
+  refunded: "Otkazano, novac se vraća",
+} as const;
 
 const NEXT_LABEL = { confirmed: "Potvrdi", ready: "Spremna", delivered: "Isporučena", picked_up: "Preuzeta" } as const;
 
@@ -86,6 +93,23 @@ export default async function OrderPage({ params }: PageProps<"/admin/porudzbine
                 )}
               </div>
             </div>
+            {(bill.rejectedAt || bill.resolution) && (
+              <div className="flex flex-col gap-1 text-[15px]">
+                {bill.rejectedAt && (
+                  <p>
+                    Restoran odbio {dateTime(bill.rejectedAt)}. Razlog: {bill.rejectReason ?? "nije naveden"}.
+                  </p>
+                )}
+                {bill.resolution && bill.resolvedAt && (
+                  <p className="font-medium">
+                    Rešeno {dateTime(bill.resolvedAt)}: {RESOLUTION[bill.resolution]}
+                    {bill.replacementName && <>: {bill.replacementName}</>}
+                    {bill.resolutionNote && <span className="font-normal">. {bill.resolutionNote}</span>}
+                  </p>
+                )}
+              </div>
+            )}
+            {bill.status === "rejected" && !bill.resolvedAt && <ResolveForm billId={bill.id} />}
             {bill.restaurant && (
               <p className="text-[14px] text-muted">
                 Restoran: {[bill.restaurant.pickupAddress, bill.restaurant.city].filter(Boolean).join(", ")} · {bill.restaurant.phone} ·{" "}

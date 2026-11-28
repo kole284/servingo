@@ -41,6 +41,9 @@ model Restaurant {
   phone         String
   /// Minimum hours between ordering and the delivery slot.
   leadTimeHours Int                 @map("lead_time_hours")
+  /// Weekly hours in Belgrade time, Monday first: [[open, close] in minutes after midnight, or null when closed].
+  /// The 15 minutes to confirm an order only run while the restaurant is open; null counts as always open.
+  openingHours  Json?               @map("opening_hours")
   isActive      Boolean             @default(true) @map("is_active")
   imageUrl      String?             @map("image_url")
   /// Kept in step with reviews; null until the first one.
@@ -178,8 +181,22 @@ enum BillStatus {
   delivered
   picked_up
   cancelled
+  /// The restaurant said it cannot take the order; Servingo arranges another restaurant or a refund.
+  rejected
 
   @@map("bill_status")
+}
+
+/// How a rejected bill was settled.
+enum BillResolution {
+  /// The restaurant took the order after all; the bill went back to confirmed.
+  restaurant_accepted
+  /// Another restaurant makes it at the same price; it still counts on the company invoice.
+  other_restaurant
+  /// Cancelled for the customer: card money returned, or left off the company invoice.
+  refunded
+
+  @@map("bill_resolution")
 }
 
 enum PaymentStatus {
@@ -230,6 +247,8 @@ model Order {
   mb               String?
   totalRsd         Int              @map("total_rsd")
   status           OrderStatus      @default(pending_payment)
+  /// When every restaurant had confirmed; set once, so the customer gets that email once.
+  restaurantsConfirmedAt DateTime?  @map("restaurants_confirmed_at") @db.Timestamptz(6)
   idempotencyKey   String           @unique @map("idempotency_key")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   /// After this a pending order counts as cancelled, even before the cleanup job runs.
@@ -279,6 +298,20 @@ model Bill {
   originalTotalRsd   Int?           @map("original_total_rsd")
   hasDrinks          Boolean        @map("has_drinks")
   status             BillStatus     @default(new)
+  /// The restaurant should confirm by then: 15 minutes of its opening hours after the order was confirmed.
+  confirmBy          DateTime?      @map("confirm_by") @db.Timestamptz(6)
+  confirmedAt        DateTime?      @map("confirmed_at") @db.Timestamptz(6)
+  /// When the restaurant got a reminder, and when Servingo was told to call it.
+  remindedAt         DateTime?      @map("reminded_at") @db.Timestamptz(6)
+  escalatedAt        DateTime?      @map("escalated_at") @db.Timestamptz(6)
+  rejectedAt         DateTime?      @map("rejected_at") @db.Timestamptz(6)
+  rejectReason       String?        @map("reject_reason")
+  /// How Servingo settled a rejected bill; null while it still needs handling.
+  resolution         BillResolution?
+  resolutionNote     String?        @map("resolution_note")
+  /// The restaurant that took over a rejected bill, as the customer sees it in the email and on the order page.
+  replacementName    String?        @map("replacement_name")
+  resolvedAt         DateTime?      @map("resolved_at") @db.Timestamptz(6)
   /// Filled once invoicing is decided (open question 2 in the plan).
   invoiceNumber      String?        @map("invoice_number")
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -290,6 +323,7 @@ model Bill {
 
   @@index([orderId])
   @@index([restaurantId, status])
+  @@index([status, confirmBy])
   @@map("bills")
 }
 
@@ -497,7 +531,9 @@ model Notification {
   orderId   String             @map("order_id")
   billId    String?            @map("bill_id")
   recipient Recipient
+  /// An email address, or a phone number for an SMS.
   toEmail   String             @map("to_email")
+  channel   String             @default("email")
   template  String
   status    NotificationStatus
   error     String?

@@ -74,6 +74,7 @@ export const BILL_STATUS = {
   delivered: "Isporučena",
   picked_up: "Preuzeta",
   cancelled: "Otkazana",
+  rejected: "Restoran odbio",
 } as const;
 
 export const SERVICE_LABEL = {
