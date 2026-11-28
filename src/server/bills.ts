@@ -1,4 +1,5 @@
 import { isConfirmed } from "@/lib/order-status";
+import type { BillResolution } from "@/generated/prisma/client";
 import "server-only";
 import type { BillStatus } from "@/generated/prisma/client";
 import { prisma } from "./db";
@@ -54,8 +55,20 @@ export async function moveBill(id: string, orderId: string, from: BillStatus, fu
 
 /** Once every restaurant has confirmed (Servingo's own drinks bill needs no confirmation), the customer is told, once. */
 async function tellCustomerIfAllConfirmed(orderId: string) {
-  const waiting = await prisma.bill.count({ where: { orderId, restaurantId: { not: null }, status: { in: ["new", "rejected"] } } });
+  // A rejected bill holds this back until Servingo settles it (another restaurant, or a refund for that part).
+  const waiting = await prisma.bill.count({
+    where: { orderId, restaurantId: { not: null }, OR: [{ status: "new" }, { status: "rejected", resolvedAt: null }] },
+  });
   if (waiting > 0) return;
+  // Nothing to announce when every restaurant part was cancelled.
+  const going = await prisma.bill.count({
+    where: {
+      orderId,
+      restaurantId: { not: null },
+      OR: [{ status: { in: ["confirmed", "ready", "delivered", "picked_up"] } }, { status: "rejected", resolution: "other_restaurant" }],
+    },
+  });
+  if (going === 0) return;
   const first = await prisma.order.updateMany({ where: { id: orderId, restaurantsConfirmedAt: null }, data: { restaurantsConfirmedAt: new Date() } });
   if (first.count === 0) return;
   const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: orderWithBills });
@@ -110,4 +123,25 @@ export async function checkConfirmations(now = new Date()) {
     reminded: await send(dueReminder, "remindedAt", notifyConfirmReminder),
     overdue: await send(dueOverdue, "escalatedAt", notifyConfirmOverdue),
   };
+}
+
+/**
+ * Servingo settles a bill the restaurant turned down. "restaurant_accepted" puts it back to confirmed;
+ * the other two keep it rejected and record what was arranged. Then the customer may get the "all confirmed" email.
+ */
+export async function resolveRejectedBill(id: string, resolution: BillResolution, rawNote: string) {
+  const note = rawNote.trim().slice(0, 500) || null;
+  const now = new Date();
+  const done = await prisma.bill.updateMany({
+    where: { id, status: "rejected", resolvedAt: null },
+    data: {
+      resolution,
+      resolutionNote: note,
+      resolvedAt: now,
+      ...(resolution === "restaurant_accepted" ? { status: "confirmed" as const, confirmedAt: now } : {}),
+    },
+  });
+  if (done.count === 0) return;
+  const bill = await prisma.bill.findUniqueOrThrow({ where: { id }, select: { orderId: true } });
+  await tellCustomerIfAllConfirmed(bill.orderId);
 }

@@ -1,3 +1,4 @@
+import { billCounts } from "@/lib/bill-counts";
 import { isConfirmed } from "@/lib/order-status";
 import { Suspense } from "react";
 import type { Metadata } from "next";
@@ -50,14 +51,25 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
   }[status];
   const canPay = status === "pending_payment" || status === "payment_failed";
   // Where the restaurants are with confirming, for an order that reached them.
-  const rejected = order.bills.filter((bill) => bill.status === "rejected");
+  // A turned-down part reads "we will contact you" until Servingo settles it, then says what was arranged.
+  const rejected = order.bills
+    .filter((bill) => bill.status === "rejected")
+    .map((bill) =>
+      fill(
+        bill.resolution === "other_restaurant"
+          ? t.order.restaurantReplaced
+          : bill.resolution === "refunded"
+            ? t.order.restaurantRefunded
+            : t.order.restaurantRejected,
+        { restaurant: bill.sellerName },
+      ),
+    );
+  const confirmedNote = order.restaurantsConfirmedAt ? t.order.restaurantsConfirmed : t.order.restaurantsWaiting;
+  // Every restaurant part cancelled: only that is said, not that the restaurants confirmed.
+  const anyGoing = order.bills.some((bill) => bill.restaurantId && billCounts(bill));
   const restaurantNote = !isConfirmed(status)
     ? null
-    : rejected.length > 0
-      ? rejected.map((bill) => fill(t.order.restaurantRejected, { restaurant: bill.sellerName })).join(" ")
-      : order.restaurantsConfirmedAt
-        ? t.order.restaurantsConfirmed
-        : t.order.restaurantsWaiting;
+    : [...rejected, ...(anyGoing && (rejected.length === 0 || order.restaurantsConfirmedAt) ? [confirmedNote] : [])].join(" ");
 
   return (
     <PageShell title={fill(t.order.title, { code: order.publicCode })}>

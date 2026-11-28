@@ -1,4 +1,5 @@
 import "server-only";
+import { billCounts } from "@/lib/bill-counts";
 import { prisma } from "./db";
 
 /** "2026-11" for a moment, by the Belgrade calendar (an order at 00:30 on 1 December counts for December). */
@@ -28,9 +29,20 @@ export async function companyMonthData(companyId: string, month: string) {
     await prisma.order.findMany({
       where: { companyId, status: "on_invoice", createdAt: monthRange(month) },
       orderBy: { createdAt: "asc" },
-      include: { bills: { select: { subtotalRsd: true, deliveryFeeRsd: true, platformFeeRsd: true, sellerName: true } } },
+      include: {
+        bills: {
+          select: { subtotalRsd: true, deliveryFeeRsd: true, platformFeeRsd: true, totalRsd: true, sellerName: true, status: true, resolution: true },
+        },
+      },
     })
-  ).filter((order) => monthOf(order.createdAt) === month);
+  )
+    .filter((order) => monthOf(order.createdAt) === month)
+    // A part the restaurant turned down is charged only if another restaurant made it; the order total follows.
+    .map((order) => {
+      const bills = order.bills.filter(billCounts);
+      return { ...order, bills, totalRsd: bills.reduce((sum, bill) => sum + bill.totalRsd, 0) };
+    })
+    .filter((order) => order.bills.length > 0);
 
   const sum = (pick: (bill: (typeof orders)[number]["bills"][number]) => number) =>
     orders.reduce((total, order) => total + order.bills.reduce((s, bill) => s + pick(bill), 0), 0);
@@ -56,9 +68,12 @@ export async function spentThisMonth(companyId: string, email: string, now = new
   const month = monthOf(now);
   const orders = await prisma.order.findMany({
     where: { companyId, status: "on_invoice", email: { equals: email, mode: "insensitive" }, createdAt: monthRange(month) },
-    select: { totalRsd: true, createdAt: true },
+    select: { createdAt: true, bills: { select: { totalRsd: true, status: true, resolution: true } } },
   });
-  return orders.filter((order) => monthOf(order.createdAt) === month).reduce((total, order) => total + order.totalRsd, 0);
+  return orders
+    .filter((order) => monthOf(order.createdAt) === month)
+    .flatMap((order) => order.bills.filter(billCounts))
+    .reduce((total, bill) => total + bill.totalRsd, 0);
 }
 
 /** Quotes a value for CSV; leading = + - @ are escaped so a spreadsheet never runs it as a formula. */

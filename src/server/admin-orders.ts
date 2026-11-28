@@ -2,7 +2,8 @@ import { CONFIRMED_STATUSES, isConfirmed } from "@/lib/order-status";
 import "server-only";
 import type { Prisma, Unit } from "@/generated/prisma/client";
 import { requireAdmin } from "./admin";
-import { moveBill } from "./bills";
+import type { BillResolution } from "@/generated/prisma/client";
+import { moveBill, resolveRejectedBill } from "./bills";
 import { prisma } from "./db";
 
 export type OrderFilter = { date?: string; status?: string };
@@ -103,7 +104,7 @@ export async function listBillsToWatch() {
     where: {
       restaurantId: { not: null },
       order: { status: { in: [...CONFIRMED_STATUSES] }, deliveryDate: { gte: today } },
-      status: { in: ["new", "rejected"] },
+      OR: [{ status: "new" }, { status: "rejected", resolvedAt: null }],
     },
     orderBy: [{ status: "asc" }, { confirmBy: "asc" }],
     select: {
@@ -118,4 +119,15 @@ export async function listBillsToWatch() {
       order: { select: { publicCode: true, deliveryDate: true, slotHour: true, customerName: true, phone: true } },
     },
   });
+}
+
+const RESOLUTIONS: BillResolution[] = ["restaurant_accepted", "other_restaurant", "refunded"];
+
+/** Admin's answer to a rejected bill; another restaurant needs a note saying which one and what was agreed. */
+export async function resolveBillAsAdmin(billId: string, resolution: string, note: string): Promise<{ ok: boolean; error?: string }> {
+  await requireAdmin();
+  if (!RESOLUTIONS.includes(resolution as BillResolution)) return { ok: false, error: "Izaberi kako je rešeno." };
+  if (resolution === "other_restaurant" && !note.trim()) return { ok: false, error: "Upiši koji restoran preuzima i šta je dogovoreno." };
+  await resolveRejectedBill(billId, resolution as BillResolution, note);
+  return { ok: true };
 }

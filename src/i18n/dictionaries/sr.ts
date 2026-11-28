@@ -315,6 +315,8 @@ const sr = {
     restaurantsWaiting: "Restorani potvrđuju porudžbinu u roku od 15 minuta svog radnog vremena. Ako nešto ne bude u redu, kontaktiraćemo te.",
     restaurantsConfirmed: "Restorani su potvrdili porudžbinu.",
     restaurantRejected: "{restaurant} ne može da prihvati svoj deo porudžbine. Kontaktiraćemo te uskoro.",
+    restaurantReplaced: "Za deo {restaurant} dogovorili smo zamenu u drugom restoranu.",
+    restaurantRefunded: "Deo {restaurant} je otkazan i ne naplaćuje se.",
     retry: "Pokušaj ponovo",
     pay: "Plati {amount}",
     slot: "Termin",

@@ -187,6 +187,18 @@ enum BillStatus {
   @@map("bill_status")
 }
 
+/// How a rejected bill was settled.
+enum BillResolution {
+  /// The restaurant took the order after all; the bill went back to confirmed.
+  restaurant_accepted
+  /// Another restaurant makes it at the same price; it still counts on the company invoice.
+  other_restaurant
+  /// Cancelled for the customer: card money returned, or left off the company invoice.
+  refunded
+
+  @@map("bill_resolution")
+}
+
 enum PaymentStatus {
   succeeded
   failed
@@ -294,6 +306,10 @@ model Bill {
   escalatedAt        DateTime?      @map("escalated_at") @db.Timestamptz(6)
   rejectedAt         DateTime?      @map("rejected_at") @db.Timestamptz(6)
   rejectReason       String?        @map("reject_reason")
+  /// How Servingo settled a rejected bill; null while it still needs handling.
+  resolution         BillResolution?
+  resolutionNote     String?        @map("resolution_note")
+  resolvedAt         DateTime?      @map("resolved_at") @db.Timestamptz(6)
   /// Filled once invoicing is decided (open question 2 in the plan).
   invoiceNumber      String?        @map("invoice_number")
   createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)

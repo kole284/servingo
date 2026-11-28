@@ -320,6 +320,8 @@ const ru: Dictionary = {
     restaurantsWaiting: "Рестораны подтверждают заказ в течение 15 минут своего рабочего времени. Если что-то пойдёт не так, мы с вами свяжемся.",
     restaurantsConfirmed: "Рестораны подтвердили заказ.",
     restaurantRejected: "{restaurant} не может принять свою часть заказа. Мы скоро с вами свяжемся.",
+    restaurantReplaced: "Для части {restaurant} мы договорились с другим рестораном.",
+    restaurantRefunded: "Часть {restaurant} отменена и не оплачивается.",
     retry: "Попробовать снова",
     pay: "Оплатить {amount}",
     slot: "Время",

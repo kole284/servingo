@@ -315,6 +315,8 @@ const en: Dictionary = {
     restaurantsWaiting: "The restaurants confirm the order within 15 minutes of their opening hours. If anything is wrong, we will contact you.",
     restaurantsConfirmed: "The restaurants have confirmed the order.",
     restaurantRejected: "{restaurant} cannot take its part of the order. We will contact you soon.",
+    restaurantReplaced: "We arranged another restaurant for the {restaurant} part.",
+    restaurantRefunded: "The {restaurant} part is cancelled and not charged.",
     retry: "Try again",
     pay: "Pay {amount}",
     slot: "Time slot",
