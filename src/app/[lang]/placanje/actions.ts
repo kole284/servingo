@@ -3,7 +3,7 @@
 import { parseLocale } from "@/i18n/config";
 import { METHODS } from "@/lib/booking";
 import { createOrder, type CartInput } from "@/server/orders";
-import { findCompany } from "@/server/company";
+import { checkCompanyCode, findCompany, isTrusted, sendCompanyCode } from "@/server/company";
 import { findPromo } from "@/server/promo";
 
 export type PlaceOrderResult = Awaited<ReturnType<typeof createOrder>> | null;
@@ -73,10 +73,28 @@ export async function checkPromo(raw: string): Promise<PromoResult> {
 
 export type CompanyResult =
   | { ok: true; code: string; name: string; feePercent: number }
-  | { ok: false; reason: "company_invalid" | "company_email" };
+  /** The employee must type the code just mailed to them; `name` lets checkout say which company. */
+  | { ok: false; reason: "code_needed"; name: string }
+  | { ok: false; reason: "company_invalid" | "company_email" | "code_limit" | "code_wrong" | "code_expired" };
 
-/** Checks a company code with the employee's email, so checkout can show the invoice price. */
-export async function checkCompany(code: string, email: string): Promise<CompanyResult> {
+/**
+ * Checks a company code with the employee's email, so checkout can show the invoice price.
+ * A browser that has not proved this email yet gets a code mailed instead.
+ */
+export async function checkCompany(code: string, email: string, lang: string): Promise<CompanyResult> {
   const result = await findCompany(String(code ?? ""), String(email ?? ""));
-  return result.ok ? { ok: true, code: code.trim().toUpperCase(), name: result.company.name, feePercent: result.feePercent } : result;
+  if (!result.ok) return result;
+  const applied = { ok: true as const, code: code.trim().toUpperCase(), name: result.company.name, feePercent: result.feePercent };
+  if (await isTrusted(result.company.id, email)) return applied;
+  const sent = await sendCompanyCode(result.company, email, parseLocale(lang));
+  return sent.sent ? { ok: false, reason: "code_needed", name: result.company.name } : { ok: false, reason: sent.reason };
+}
+
+/** Checks the code from the email; a right one trusts this browser for 30 days. */
+export async function confirmCompanyCode(code: string, email: string, emailCode: string): Promise<CompanyResult> {
+  const result = await findCompany(String(code ?? ""), String(email ?? ""));
+  if (!result.ok) return result;
+  const checked = await checkCompanyCode(result.company.id, email, String(emailCode ?? ""));
+  if (!checked.ok) return checked;
+  return { ok: true, code: code.trim().toUpperCase(), name: result.company.name, feePercent: result.feePercent };
 }

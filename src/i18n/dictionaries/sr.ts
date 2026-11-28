@@ -3,12 +3,12 @@ import type { PluralForms } from "../config";
 const sr = {
   meta: {
     title: "Servingo",
-    description: "Poruči ketering, torte i kolače, kuvana jela i pića uz dostavu.",
+    description: "Poruči ketering, torte i kolače, kuvana jela, obroke i pića uz dostavu.",
   },
   services: {
     ketering: "Ketering",
     "torte-i-kolaci": "Torte i kolači",
-    "kuvana-jela": "Kuvana jela",
+    "kuvana-jela": "Kuvana jela i obroci",
     pica: "Pića",
   },
   header: {
@@ -33,7 +33,7 @@ const sr = {
     copyright: "© 2026 Servingo. Sva prava zadržana.",
   },
   booking: {
-    heading: "Poruči ketering, torte, kuvana jela i pića",
+    heading: "Poruči ketering, torte, kuvana jela, obroke i pića",
     date: "Izaberi datum",
     service: "Izaberi uslugu",
     serviceHint: "Možeš da izabereš jednu ili više.",
@@ -155,6 +155,13 @@ const sr = {
     sendInvoiceOrder: "Pošalji porudžbinu ({amount})",
     sending: "Slanje…",
     companyNeedsEmail: "Prvo upiši svoj poslovni email.",
+    companyFirst: "Upiši kod firme i klikni „Proveri“, pa pošalji porudžbinu.",
+    companyCodeSent: "Poslali smo kod od 6 cifara na {email}. Upiši ga da potvrdiš da je email tvoj. Ovo radiš jednom na ovom uređaju, potvrda važi 30 dana.",
+    companyEmailCode: "Kod iz email-a",
+    companyConfirm: "Potvrdi",
+    companyResend: "Pošalji kod ponovo",
+    companyMailSubject: "Servingo kod: {code}",
+    companyMailText: "Tvoj kod za porudžbinu na fakturu firme {company} je:\n\n{code}\n\nKod važi {minutes} minuta. Ako nisi ti tražio kod, slobodno zanemari ovaj email.",
     pickupOnly: "Porudžbinu preuzimaš lično. Adresu restorana šaljemo na email nakon uplate.",
     method: "Dostava ili lično preuzimanje",
     city: "Grad",
@@ -202,6 +209,10 @@ const sr = {
       promo_expired: "Ovaj promo kod je istekao.",
       company_invalid: "Kod firme ne postoji ili firma više ne poručuje na fakturu.",
       company_email: "Ovaj email nije na listi zaposlenih te firme. Upiši poslovni email ili se javi svojoj firmi.",
+      company_unverified: "Potvrdi svoj email kodom koji smo poslali, pa pošalji porudžbinu.",
+      code_limit: "Previše zahteva za kod. Pokušaj ponovo za sat vremena.",
+      code_wrong: "Kod nije tačan. Proveri email i pokušaj ponovo.",
+      code_expired: "Kod je istekao ili je pogrešno upisan više puta. Pošalji novi kod.",
       payments_unavailable: "Plaćanje karticom trenutno nije dostupno. Pokušaj ponovo kasnije.",
       generic: "Nešto nije u redu. Pokušaj ponovo.",
     },
@@ -286,12 +297,12 @@ const sr = {
   about: {
     title: "O nama",
     intro:
-      "Servingo povezuje ljude sa restoranima, poslastičarnicama i vinotekama koji pripremaju ketering, torte, kuvana jela i pića, i dostavlja ih na vreme.",
+      "Servingo povezuje ljude sa restoranima, poslastičarnicama i vinotekama koji pripremaju ketering, torte, kuvana jela, obroke i pića, i dostavlja ih na vreme.",
   },
   partner: {
     title: "Postani deo nas",
     intro:
-      "Spremaš ketering, torte i kolače, kuvana jela ili pića? Primaj porudžbine za događaje preko Servinga, a dostavu prepusti nama.",
+      "Spremaš ketering, torte i kolače, kuvana jela, obroke ili pića? Primaj porudžbine za događaje preko Servinga, a dostavu prepusti nama.",
     form: {
       title: "Prijavi se",
       services: "Usluge",

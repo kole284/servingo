@@ -15,7 +15,7 @@ import { ChevronDownIcon } from "@/components/icons";
 import type { Dictionary } from "@/i18n/dictionaries/sr";
 import type { Locale } from "@/i18n/config";
 import type { OrderError } from "@/server/orders";
-import { checkCompany, checkPromo, placeOrder, type CompanyResult, type PlaceOrderResult, type PromoResult } from "./actions";
+import { checkCompany, checkPromo, confirmCompanyCode, placeOrder, type CompanyResult, type PlaceOrderResult, type PromoResult } from "./actions";
 import type { Deal } from "@/lib/pricing";
 
 type AppliedPromo = Extract<PromoResult, { ok: true }>;
@@ -65,8 +65,18 @@ export function CheckoutForm() {
   const setPromo = (next: AppliedPromo | null) => setApplied(next ? { promo: next, after: result } : null);
   // Card, or the company's monthly invoice once its code and the employee's email were accepted.
   const [paying, setPaying] = useState<"kartica" | "faktura">("kartica");
-  const [company, setCompany] = useState<AppliedCompany | null>(null);
+  const [checkedCompany, setCheckedCompany] = useState<{ company: AppliedCompany; after: PlaceOrderResult } | null>(null);
+  // Same as the promo code: a refused order (code gone, email no longer allowed or not proved) asks for it again.
+  const companyRefused =
+    !!result &&
+    !result.ok &&
+    result.errors.some((error) => error.code === "company_invalid" || error.code === "company_email" || error.code === "company_unverified");
+  const company = checkedCompany && !(companyRefused && checkedCompany.after !== result) ? checkedCompany.company : null;
+  const setCompany = (next: AppliedCompany | null) => setCheckedCompany(next ? { company: next, after: result } : null);
   const invoice = paying === "faktura" && company !== null;
+  // Set when "send" was pressed on invoice before the company code was checked; gone once it is.
+  const [askedCompany, setAskedCompany] = useState(false);
+  const companyMissing = askedCompany && paying === "faktura" && !invoice;
   const deal: Deal | undefined = invoice
     ? { kind: "company", feePercent: company.feePercent }
     : promo
@@ -94,6 +104,12 @@ export function CheckoutForm() {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     // Dispatched by hand so a failed attempt keeps what the customer typed.
     e.preventDefault();
+    if (paying === "faktura" && !invoice) {
+      // A disabled button would not say why; this points at the missing step instead.
+      setAskedCompany(true);
+      document.getElementById("firma-kod")?.focus();
+      return;
+    }
     const form = new FormData(e.currentTarget);
     clientKey.current ??= crypto.randomUUID();
     form.set("kljuc", clientKey.current);
@@ -140,10 +156,11 @@ export function CheckoutForm() {
               />
             </div>
           ) : (
-            <p className="text-[15px] text-muted">
+            <div className="text-[15px] text-muted">
+              {/* A div, not a p: the button carries its own <dialog>, which may not sit inside a paragraph. */}
               {t.checkout.noSlot}{" "}
               <ChangeSlotButton label={t.checkout.pickSlot} className="font-medium text-ink underline underline-offset-4" />
-            </p>
+            </div>
           )}
         </Section>
 
@@ -286,16 +303,23 @@ export function CheckoutForm() {
           {cart.tooLate.map((bill) => (
             <SlotWarning key={bill.restaurant.id} bill={bill} />
           ))}
+          {companyMissing && (
+            <p role="alert" className="border-l-2 border-cta bg-bg px-4 py-3 text-[15px]">
+              {t.checkout.companyFirst}
+            </p>
+          )}
           <button
             type="submit"
-            disabled={pending || result?.ok || cart.tooLate.length > 0 || (paying === "faktura" && !invoice)}
+            disabled={pending || result?.ok || cart.tooLate.length > 0}
             className="h-14 caps-cta bg-cta text-on-cta hover:bg-cta-strong disabled:bg-surface disabled:text-muted"
           >
             {pending || result?.ok
-              ? invoice
+              ? paying === "faktura"
                 ? t.checkout.sending
                 : t.checkout.paying
-              : fill(invoice ? t.checkout.sendInvoiceOrder : t.checkout.pay, { amount: formatPrice(total, locale, t) })}
+              : fill(paying === "faktura" ? t.checkout.sendInvoiceOrder : t.checkout.pay, {
+                  amount: formatPrice(total, locale, t),
+                })}
           </button>
           <Link href={href("/korpa")} className="text-center text-[15px] font-medium underline underline-offset-4">
             {t.checkout.editCart}
@@ -386,7 +410,10 @@ function PromoField({
   );
 }
 
-/** Company code for an order on the company's invoice; checked with the email typed above. */
+/**
+ * Company code for an order on the company's invoice; checked with the email typed above.
+ * The first time on a device, the employee also types a code mailed to that email.
+ */
 function CompanyField({
   applied,
   onChange,
@@ -396,10 +423,13 @@ function CompanyField({
   onChange: (company: AppliedCompany | null) => void;
   email: () => string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  // The email a code was mailed to; while set, checkout asks for that code.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [emailCode, setEmailCode] = useState("");
 
   if (applied) {
     return (
@@ -412,8 +442,19 @@ function CompanyField({
     );
   }
 
-  const check = async () => {
-    if (!code.trim()) return;
+  const handle = (result: CompanyResult, address: string) => {
+    if (result.ok) {
+      setSentTo(null);
+      setEmailCode("");
+      onChange(result);
+    } else if (result.reason === "code_needed") {
+      setSentTo(address);
+    } else {
+      setError(t.checkout.errors[result.reason]);
+    }
+  };
+
+  const run = async (call: (address: string) => Promise<CompanyResult>) => {
     const address = email().trim();
     if (!address) {
       setError(t.checkout.companyNeedsEmail);
@@ -422,15 +463,17 @@ function CompanyField({
     setChecking(true);
     setError(null);
     try {
-      const result = await checkCompany(code, address);
-      if (result.ok) onChange(result);
-      else setError(t.checkout.errors[result.reason]);
+      handle(await call(address), address);
     } catch {
       setError(t.checkout.errors.generic);
     } finally {
       setChecking(false);
     }
   };
+
+  const check = () => (code.trim() ? run((address) => checkCompany(code, address, locale)) : undefined);
+  const confirm = () =>
+    emailCode.trim() && sentTo ? run(() => confirmCompanyCode(code, sentTo, emailCode)) : undefined;
 
   return (
     <div className="flex flex-col gap-2">
@@ -441,7 +484,10 @@ function CompanyField({
         <input
           id="firma-kod"
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          onChange={(e) => {
+            setCode(e.target.value);
+            setSentTo(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -449,7 +495,7 @@ function CompanyField({
             }
           }}
           autoComplete="off"
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error && !sentTo ? true : undefined}
           aria-describedby={error ? "firma-greska firma-pomoc" : "firma-pomoc"}
           className="h-12 min-w-0 flex-1 border border-line bg-bg px-4 text-base uppercase focus:border-ink focus:outline-none"
         />
@@ -465,6 +511,51 @@ function CompanyField({
       <p id="firma-pomoc" className="text-sm text-muted">
         {t.checkout.companyCodeHint}
       </p>
+
+      {sentTo && (
+        <div className="mt-2 flex flex-col gap-2 border-l-2 border-cta bg-accent-soft px-4 py-3">
+          <p className="text-[15px]">{fill(t.checkout.companyCodeSent, { email: sentTo })}</p>
+          <label htmlFor="firma-email-kod" className="text-[15px] font-medium">
+            {t.checkout.companyEmailCode}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="firma-email-kod"
+              value={emailCode}
+              onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void confirm();
+                }
+              }}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "firma-greska" : undefined}
+              className="h-12 min-w-0 flex-1 border border-line bg-bg px-4 text-base tracking-[0.3em] focus:border-ink focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void confirm()}
+              disabled={checking || emailCode.length !== 6}
+              className="h-12 shrink-0 caps-cta bg-cta px-5 text-on-cta hover:bg-cta-strong disabled:bg-line disabled:text-muted"
+            >
+              {t.checkout.companyConfirm}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void check()}
+            disabled={checking}
+            className="self-start text-sm underline underline-offset-4 disabled:text-muted"
+          >
+            {t.checkout.companyResend}
+          </button>
+        </div>
+      )}
+
       {error && (
         <p id="firma-greska" role="alert" className="border-l-2 border-cta pl-3 text-sm">
           {error}

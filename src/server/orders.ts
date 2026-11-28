@@ -7,7 +7,7 @@ import { SERVINGO_DRINKS, isDrink, type MenuItem } from "@/lib/menu";
 import { SERVINGO_SELLER, priceBills } from "@/lib/pricing";
 import { toMenuItem } from "./catalog";
 import { prisma } from "./db";
-import { findCompany } from "./company";
+import { findCompany, isTrusted } from "./company";
 import { notifyPaidOrder, notifyRefundNeeded, orderStatusUrl } from "./notifications";
 import { findPromo, recordRedemption } from "./promo";
 import { paymentProvider, type PaymentResult } from "./payments";
@@ -50,6 +50,7 @@ export type OrderError =
   | { code: "promo_expired" }
   | { code: "company_invalid" }
   | { code: "company_email" }
+  | { code: "company_unverified" }
   | { code: "payments_unavailable" };
 
 const MAX_LINES = 100;
@@ -207,6 +208,8 @@ export async function createOrder({
     : rawCustomer;
   const { fields, customer } = checkCustomer(buyer, quote.needsAddress);
   if (fields.length > 0) errors.push({ code: "invalid_details", fields });
+  // The email must have been proved with a mailed code on this browser, not just typed.
+  if (company && !(await isTrusted(company.id, customer.email))) errors.push({ code: "company_unverified" });
   if (errors.length > 0) return { ok: false, errors, catalog };
   if (quote.total !== expectedTotal) return { ok: false, errors: [{ code: "price_changed", total: quote.total }], catalog };
 

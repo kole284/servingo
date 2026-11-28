@@ -410,6 +410,7 @@ model Company {
   members      CompanyMember[]
   orders       Order[]
   invoices     CompanyInvoice[]
+  emailCodes   CompanyEmailCode[]
 
   @@map("companies")
 }
@@ -448,6 +449,25 @@ model CompanyInvoice {
 }
 
 /// Log of every email sent (or attempted) about an order.
+/// A one-time code mailed to an employee, proving the email is theirs before they order on the invoice.
+model CompanyEmailCode {
+  id        String    @id @default(cuid())
+  companyId String    @map("company_id")
+  /// Stored in lower case.
+  email     String
+  /// HMAC of the code; the code itself is only in the email.
+  codeHash  String    @map("code_hash")
+  /// Wrong guesses; the code stops working after a few.
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, email, createdAt])
+  @@map("company_email_codes")
+}
+
 model Notification {
   id        String             @id @default(cuid())
   orderId   String             @map("order_id")
