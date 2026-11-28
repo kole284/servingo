@@ -30,6 +30,8 @@ function errorText(error: OrderError, locale: Locale, t: Dictionary) {
       return fill(messages.bad_quantity, { name: error.name });
     case "too_late":
       return fill(messages.too_late, { restaurant: error.restaurant });
+    case "company_limit":
+      return fill(messages.company_limit, { amount: formatPrice(error.left, locale, t) });
     case "price_changed":
       return fill(messages.price_changed, { amount: formatPrice(error.total, locale, t) });
     default:

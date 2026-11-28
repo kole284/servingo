@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { requireAdmin } from "./admin";
 import type { SaveResult } from "./admin-catalog";
-import { isMonth, monthOf } from "./admin-promo";
+import { companyMonthData, isMonth } from "./company-month";
 import { prisma } from "./db";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -13,12 +13,6 @@ const text = (form: FormData, name: string, max = 300) => String(form.get(name) 
 // No 0/O or 1/I, so the code reads back over the phone.
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const newOrderCode = () => `FIRMA-${Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("")}`;
-
-/** A UTC range safely around a Belgrade month; rows are then filtered by monthOf. */
-function monthRange(month: string) {
-  const [year, m] = month.split("-").map(Number);
-  return { gte: new Date(Date.UTC(year, m - 1, 1) - 86_400_000), lt: new Date(Date.UTC(year, m, 1) + 86_400_000) };
-}
 
 export async function listCompanies() {
   await requireAdmin();
@@ -47,14 +41,18 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
   const emailDomain = text(form, "emailDomain", 100).toLowerCase().replace(/^@/, "") || null;
   const feeText = text(form, "feePercent", 5);
   const feePercent = feeText === "" ? null : Number(feeText);
-  const members = [
+  const emails = (name: string) => [
     ...new Set(
-      text(form, "members", 20_000)
+      text(form, name, 20_000)
         .split(/[\s,;]+/)
         .map((email) => email.trim().toLowerCase())
         .filter(Boolean),
     ),
   ];
+  const members = emails("members");
+  const managerEmails = emails("managers");
+  const limitText = text(form, "monthlyLimitRsd", 9);
+  const monthlyLimitRsd = limitText === "" ? null : Number(limitText);
 
   if (name.length < 2) return { ok: false, error: "Upiši naziv firme." };
   if (!/^\d{9}$/.test(pib)) return { ok: false, error: "PIB ima 9 cifara." };
@@ -65,13 +63,27 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
   if (feePercent !== null && !(Number.isInteger(feePercent) && feePercent >= 0 && feePercent <= 100)) {
     return { ok: false, error: "Procenat je ceo broj od 0 do 100, ili prazno za podrazumevani." };
   }
-  const bad = members.find((email) => !EMAIL.test(email));
+  if (monthlyLimitRsd !== null && !(Number.isInteger(monthlyLimitRsd) && monthlyLimitRsd > 0)) {
+    return { ok: false, error: "Mesečni limit je ceo iznos u dinarima, ili prazno za bez limita." };
+  }
+  const bad = [...members, ...managerEmails].find((email) => !EMAIL.test(email));
   if (bad) return { ok: false, error: `Email zaposlenog nije ispravan: ${bad}` };
-  if (!emailDomain && members.length === 0) {
+  if (!emailDomain && members.length === 0 && managerEmails.length === 0) {
     return { ok: false, error: "Upiši domen firme ili bar jedan email zaposlenog, inače niko ne može da poruči." };
   }
 
-  const data = { name, pib, mb, address, billingEmail, emailDomain, feePercent, isActive: form.get("isActive") === "on" };
+  const data = {
+    name,
+    pib,
+    mb,
+    address,
+    billingEmail,
+    emailDomain,
+    feePercent,
+    managerEmails,
+    monthlyLimitRsd,
+    isActive: form.get("isActive") === "on",
+  };
   for (let attempt = 0; ; attempt++) {
     try {
       const saved = await prisma.$transaction(async (tx) => {
@@ -105,33 +117,10 @@ export async function newCompanyCode(id: string) {
   }
 }
 
-/** A company's orders on invoice in a month, by the Belgrade date they were placed, with the sums to charge. */
+/** A company's orders on invoice in a month, with the sums to charge. Admins only. */
 export async function companyMonth(companyId: string, month: string) {
   await requireAdmin();
-  const orders = (
-    await prisma.order.findMany({
-      where: { companyId, status: "on_invoice", createdAt: monthRange(month) },
-      orderBy: { createdAt: "asc" },
-      include: { bills: { select: { subtotalRsd: true, deliveryFeeRsd: true, platformFeeRsd: true, sellerName: true } } },
-    })
-  ).filter((order) => monthOf(order.createdAt) === month);
-
-  const sum = (pick: (bill: (typeof orders)[number]["bills"][number]) => number) =>
-    orders.reduce((total, order) => total + order.bills.reduce((s, bill) => s + pick(bill), 0), 0);
-  const totals = {
-    subtotalRsd: sum((bill) => bill.subtotalRsd),
-    deliveryRsd: sum((bill) => bill.deliveryFeeRsd),
-    feeRsd: sum((bill) => bill.platformFeeRsd),
-    totalRsd: orders.reduce((total, order) => total + order.totalRsd, 0),
-  };
-  const byEmployee = new Map<string, { email: string; name: string; orders: number; totalRsd: number }>();
-  for (const order of orders) {
-    const entry = byEmployee.get(order.email) ?? { email: order.email, name: order.customerName, orders: 0, totalRsd: 0 };
-    entry.orders += 1;
-    entry.totalRsd += order.totalRsd;
-    byEmployee.set(order.email, entry);
-  }
-  return { orders, totals, byEmployee: [...byEmployee.values()].sort((a, b) => b.totalRsd - a.totalRsd) };
+  return companyMonthData(companyId, month);
 }
 
 /**

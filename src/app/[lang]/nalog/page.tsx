@@ -33,7 +33,15 @@ async function Account() {
   const orders = await employeeOrders(employee);
   return (
     <PageShell title={t.account.title} intro={fill(t.account.signedIn, { email: employee.email, company: employee.company.name })}>
-      <form action={signOut} className="-mt-4 mb-10">
+      {employee.isManager && (
+        <Link
+          href={localePath(locale, "/nalog/firma")}
+          className="-mt-4 mb-6 inline-flex h-12 items-center caps-cta bg-cta px-7 text-on-cta hover:bg-cta-strong"
+        >
+          {t.manager.link}
+        </Link>
+      )}
+      <form action={signOut} className={employee.isManager ? "mb-10" : "-mt-4 mb-10"}>
         <button type="submit" className="text-[15px] font-medium underline underline-offset-4">
           {t.account.signOut}
         </button>
