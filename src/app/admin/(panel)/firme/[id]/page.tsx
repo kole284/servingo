@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { dictionaryFor } from "@/i18n/server";
 import { formatDate, slotLabel } from "@/lib/booking";
@@ -18,6 +19,8 @@ const day = new Intl.DateTimeFormat("sr-Latn-RS", { timeZone: "Europe/Belgrade",
 export default async function CompanyPage({ params, searchParams }: PageProps<"/admin/firme/[id]">) {
   const { id } = await params;
   const asked = first((await searchParams).mesec);
+  // "This month" depends on today, so the page renders per request.
+  await connection();
   const month = isMonth(asked) ? asked : monthOf(new Date());
   const [company, settings, overview] = await Promise.all([getCompany(id), getSettingsForAdmin(), companyMonth(id, month)]);
   if (!company) notFound();

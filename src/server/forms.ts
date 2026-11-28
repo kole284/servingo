@@ -72,7 +72,7 @@ export async function submitContact(
 const SERVICE_LABEL: Record<Service, string> = {
   ketering: "Ketering",
   torte_i_kolaci: "Torte i kolači",
-  kuvana_jela: "Kuvana jela",
+  kuvana_jela: "Kuvana jela i obroci",
   pica: "Pića",
 };
 

@@ -79,7 +79,7 @@ export const BILL_STATUS = {
 export const SERVICE_LABEL = {
   ketering: "Ketering",
   torte_i_kolaci: "Torte i kolači",
-  kuvana_jela: "Kuvana jela",
+  kuvana_jela: "Kuvana jela i obroci",
   pica: "Pića",
 } as const;
 

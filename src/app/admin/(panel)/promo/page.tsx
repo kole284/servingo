@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { connection } from "next/server";
 import { dictionaryFor } from "@/i18n/server";
 import { formatPrice } from "@/lib/menu";
 import { isMonth, listPromoCodes, monthOf, promoMonth } from "@/server/admin-promo";
@@ -12,6 +13,8 @@ const percent = (tenths: number) => `${String(tenths / 10).replace(".", ",")} %`
 
 export default async function PromoPage({ searchParams }: PageProps<"/admin/promo">) {
   const asked = first((await searchParams).mesec);
+  // "This month" depends on today, so the page renders per request.
+  await connection();
   const month = isMonth(asked) ? asked : monthOf(new Date());
   const [codes, earnings] = await Promise.all([listPromoCodes(month), promoMonth(month)]);
   const owed = earnings.reduce((sum, row) => sum + row.unpaidRsd, 0);
