@@ -1,4 +1,5 @@
 import { Field } from "@/components/form-fields";
+import { DAYS, parseHours, toTime } from "@/lib/opening-hours";
 import { SERVICES } from "@/server/admin-catalog";
 import { AdminForm } from "../../admin-form";
 import { SERVICE_LABEL } from "../../ui";
@@ -17,11 +18,13 @@ type Restaurant = {
   leadTimeHours: number;
   isActive: boolean;
   imageUrl: string | null;
+  openingHours: unknown;
   services: { service: string }[];
 };
 
 export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
   const offers = (service: string) => restaurant?.services.some((s) => s.service === service);
+  const hours = parseHours(restaurant?.openingHours);
   return (
     <AdminForm action={saveRestaurantAction.bind(null, restaurant?.id ?? null)} submitLabel={restaurant ? "Sačuvaj" : "Dodaj restoran"} className="max-w-2xl">
       {!restaurant && (
@@ -52,6 +55,32 @@ export function RestaurantForm({ restaurant }: { restaurant?: Restaurant }) {
         required
         defaultValue={restaurant?.leadTimeHours ?? 24}
       />
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-2 text-[15px] font-medium">Radno vreme (za potvrdu porudžbine)</legend>
+        {DAYS.map((day, i) => (
+          <div key={day} className="grid grid-cols-[110px_1fr_1fr] items-center gap-3 text-[15px]">
+            <span>{day}</span>
+            <input
+              type="time"
+              name={`open_${i}`}
+              aria-label={`${day}, od`}
+              defaultValue={hours?.[i] ? toTime(hours[i][0]) : ""}
+              className="h-11 border border-line bg-bg px-3"
+            />
+            <input
+              type="time"
+              name={`close_${i}`}
+              aria-label={`${day}, do`}
+              defaultValue={hours?.[i] ? toTime(hours[i][1]) : ""}
+              className="h-11 border border-line bg-bg px-3"
+            />
+          </div>
+        ))}
+        <Hint>
+          Restoran ima 15 minuta svog radnog vremena da potvrdi porudžbinu, pa dobija podsetnik, a posle još 10 minuta Servingo dobija
+          uzbunu da ga pozove. Prazan dan je neradni. Ako su svi dani prazni, 15 minuta teče odmah, i noću.
+        </Hint>
+      </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-2 text-[15px] font-medium">Usluge</legend>
         {SERVICES.map((service) => (

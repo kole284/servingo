@@ -49,6 +49,15 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
     refunded: t.order.refundedText,
   }[status];
   const canPay = status === "pending_payment" || status === "payment_failed";
+  // Where the restaurants are with confirming, for an order that reached them.
+  const rejected = order.bills.filter((bill) => bill.status === "rejected");
+  const restaurantNote = !isConfirmed(status)
+    ? null
+    : rejected.length > 0
+      ? rejected.map((bill) => fill(t.order.restaurantRejected, { restaurant: bill.sellerName })).join(" ")
+      : order.restaurantsConfirmedAt
+        ? t.order.restaurantsConfirmed
+        : t.order.restaurantsWaiting;
 
   return (
     <PageShell title={fill(t.order.title, { code: order.publicCode })}>
@@ -58,6 +67,7 @@ async function OrderStatus({ params, searchParams }: PageProps<"/[lang]/porudzbi
           <div role="status" className={`border-l-2 px-4 py-3 ${isConfirmed(status) ? "border-cta bg-accent-soft" : "border-ink bg-surface"}`}>
             <p className="text-lg font-medium">{t.order.status[status]}</p>
             <p className="mt-1 text-[15px]">{text}</p>
+            {restaurantNote && <p className="mt-2 text-[15px] font-medium">{restaurantNote}</p>}
           </div>
 
           <div className="flex flex-col gap-1">

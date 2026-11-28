@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma, type Service, type Unit } from "@/generated/prisma/client";
 import { isBlobImageUrl } from "@/lib/images";
+import { DAYS, fromTime, type WeekHours } from "@/lib/opening-hours";
 import { requireAdmin } from "./admin";
 import { prisma } from "./db";
 
@@ -51,6 +52,29 @@ export async function getRestaurantForAdmin(id: string) {
   });
 }
 
+/**
+ * The week's opening hours from the form (open_0…close_6, Monday first); a day with both times empty is closed.
+ * All days empty means the hours are not set, and the 15 minutes to confirm then always run.
+ * Returns an error message for a half-filled or reversed day.
+ */
+function readHours(form: FormData): WeekHours | null | string {
+  const week: WeekHours = [];
+  for (let day = 0; day < 7; day++) {
+    const open = text(form, `open_${day}`, 5);
+    const close = text(form, `close_${day}`, 5);
+    if (!open && !close) {
+      week.push(null);
+      continue;
+    }
+    const from = fromTime(open);
+    const to = fromTime(close);
+    if (from === null || to === null) return `${DAYS[day]}: upiši i početak i kraj radnog vremena, ili ostavi oba prazna.`;
+    if (to <= from) return `${DAYS[day]}: kraj mora biti posle početka (rad posle ponoći nije podržan).`;
+    week.push([from, to]);
+  }
+  return week.every((day) => day === null) ? null : week;
+}
+
 /** Creates a restaurant (id given) or updates one; replaces its list of services. */
 export async function saveRestaurant(existingId: string | null, form: FormData): Promise<SaveResult> {
   await requireAdmin();
@@ -67,6 +91,7 @@ export async function saveRestaurant(existingId: string | null, form: FormData):
     imageUrl: imageUrl(form),
   };
   const services = SERVICES.filter((service) => checked(form, `service_${service}`));
+  const hours = readHours(form);
 
   if (!SLUG.test(id)) return { ok: false, error: "Oznaka u adresi sme da ima samo mala slova, brojeve i crtice, npr. bistro-dorcol." };
   if (!data.name || !data.area || !data.pickupAddress || !data.city || !data.phone) return { ok: false, error: "Popuni sva polja." };
@@ -74,8 +99,14 @@ export async function saveRestaurant(existingId: string | null, form: FormData):
   if (data.leadTimeHours === null) return { ok: false, error: "Rok mora biti ceo broj sati." };
   if (services.length === 0) return { ok: false, error: "Izaberi bar jednu uslugu." };
   if (data.imageUrl === undefined) return { ok: false, error: "Slika nije ispravna; otpremi je ponovo." };
+  if (typeof hours === "string") return { ok: false, error: hours };
 
-  const fields = { ...data, leadTimeHours: data.leadTimeHours, imageUrl: data.imageUrl };
+  const fields = {
+    ...data,
+    leadTimeHours: data.leadTimeHours,
+    imageUrl: data.imageUrl,
+    openingHours: hours ?? Prisma.DbNull,
+  };
   try {
     await prisma.$transaction([
       existingId
