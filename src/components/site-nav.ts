@@ -13,4 +13,5 @@ export const footerLinks = (t: Dictionary) => [
   { path: "/o-nama", label: t.footer.about },
   { path: "/privatnost-i-uslovi", label: t.footer.legal },
   { path: "/postani-deo-nas", label: t.footer.partner },
+  { path: "/nalog", label: t.footer.account },
 ];

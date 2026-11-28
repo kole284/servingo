@@ -19,6 +19,10 @@ export type CompanyCheck =
 /** The part after @, in lower case: "Ana@Firma.RS" → "firma.rs". */
 const domainOf = (email: string) => email.trim().toLowerCase().split("@")[1] ?? "";
 
+/** On the member list (already filtered to this email) or on the company's email domain. */
+const mayOrder = (company: { emailDomain: string | null; members: unknown[] }, email: string) =>
+  company.members.length > 0 || (!!company.emailDomain && domainOf(email) === company.emailDomain);
+
 /**
  * Whether this employee may order on the company's invoice: the company's code, and an email that is
  * on its member list or on its email domain. There are no passwords, so the code alone is never enough.
@@ -35,8 +39,7 @@ export async function findCompany(rawCode: string | undefined, rawEmail: string 
     prisma.settings.findUniqueOrThrow({ where: { id: 1 }, select: { companyFeePercent: true } }),
   ]);
   if (!company || !company.isActive) return { ok: false, reason: "company_invalid" };
-  const allowed = company.members.length > 0 || (!!company.emailDomain && domainOf(email) === company.emailDomain);
-  if (!email || !allowed) return { ok: false, reason: "company_email" };
+  if (!email || !mayOrder(company, email)) return { ok: false, reason: "company_email" };
   const { id, name, pib, mb, address, billingEmail } = company;
   return { ok: true, company: { id, name, pib, mb, address, billingEmail }, feePercent: company.feePercent ?? settings.companyFeePercent };
 }
@@ -57,14 +60,20 @@ const RESEND_AFTER_MS = 60_000;
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const codeHash = (companyId: string, email: string, code: string) => sign("company-code", `${companyId}:${email}:${code}`);
 
+/** The company and email this browser proved within 30 days, or null. */
+async function readTrust() {
+  const value = (await cookies()).get(TRUST_COOKIE)?.value;
+  if (!value) return null;
+  const [payload, signature] = value.split(".");
+  if (!payload || !verify("company-trust", payload, signature)) return null;
+  const [companyId, email, expires] = Buffer.from(payload, "base64url").toString().split("\n");
+  return companyId && email && Number(expires) > Date.now() ? { companyId, email } : null;
+}
+
 /** Whether this browser already proved, within 30 days, that it can read this employee's email. */
 export async function isTrusted(companyId: string, rawEmail: string) {
-  const value = (await cookies()).get(TRUST_COOKIE)?.value;
-  if (!value) return false;
-  const [payload, signature] = value.split(".");
-  if (!payload || !verify("company-trust", payload, signature)) return false;
-  const [id, email, expires] = Buffer.from(payload, "base64url").toString().split("\n");
-  return id === companyId && email === normalizeEmail(rawEmail) && Number(expires) > Date.now();
+  const trust = await readTrust();
+  return !!trust && trust.companyId === companyId && trust.email === normalizeEmail(rawEmail);
 }
 
 async function trustDevice(companyId: string, email: string) {
@@ -123,6 +132,76 @@ export async function checkCompanyCode(companyId: string, rawEmail: string, rawC
   // Only one request can use the code, even if two arrive at once.
   const used = await prisma.companyEmailCode.updateMany({ where: { id: latest.id, usedAt: null }, data: { usedAt: new Date() } });
   if (used.count === 0) return { ok: false, reason: "code_expired" };
+  await prisma.companyEmployee.upsert({
+    where: { companyId_email: { companyId, email } },
+    create: { companyId, email },
+    update: { lastSignInAt: new Date() },
+  });
   await trustDevice(companyId, email);
   return { ok: true };
+}
+
+// ── Employee account ───────────────────────────────────────────────────────────
+// The trust cookie doubles as the employee's sign-in: no passwords, a mailed code every 30 days.
+
+export type Employee = {
+  email: string;
+  company: { id: string; name: string; orderCode: string; feePercent: number };
+  profile: { name: string | null; phone: string | null; address: string | null; city: string | null };
+};
+
+/** The signed-in employee, if the company is still active and still lets this email order. */
+export async function getEmployee(): Promise<Employee | null> {
+  const trust = await readTrust();
+  if (!trust) return null;
+  const [company, settings, profile] = await Promise.all([
+    prisma.company.findUnique({
+      where: { id: trust.companyId },
+      include: { members: { where: { email: trust.email }, select: { id: true } } },
+    }),
+    prisma.settings.findUniqueOrThrow({ where: { id: 1 }, select: { companyFeePercent: true } }),
+    prisma.companyEmployee.findUnique({
+      where: { companyId_email: { companyId: trust.companyId, email: trust.email } },
+      select: { name: true, phone: true, address: true, city: true },
+    }),
+  ]);
+  if (!company || !company.isActive || !mayOrder(company, trust.email)) return null;
+  return {
+    email: trust.email,
+    company: { id: company.id, name: company.name, orderCode: company.orderCode, feePercent: company.feePercent ?? settings.companyFeePercent },
+    profile: profile ?? { name: null, phone: null, address: null, city: null },
+  };
+}
+
+export async function signOutEmployee() {
+  (await cookies()).delete(TRUST_COOKIE);
+}
+
+/** Active companies this email may order for: by the member list or by the email's domain. */
+export async function companiesFor(rawEmail: string) {
+  const email = normalizeEmail(rawEmail);
+  if (!email.includes("@")) return [];
+  return prisma.company.findMany({
+    where: { isActive: true, OR: [{ members: { some: { email } } }, { emailDomain: domainOf(email) }] },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function saveEmployeeProfile(employee: Employee, profile: Employee["profile"]) {
+  await prisma.companyEmployee.upsert({
+    where: { companyId_email: { companyId: employee.company.id, email: employee.email } },
+    create: { companyId: employee.company.id, email: employee.email, ...profile },
+    update: profile,
+  });
+}
+
+/** The employee's own orders on the company's invoice, newest first. */
+export function employeeOrders(employee: Employee) {
+  return prisma.order.findMany({
+    where: { companyId: employee.company.id, email: { equals: employee.email, mode: "insensitive" } },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+    select: { publicCode: true, accessToken: true, locale: true, deliveryDate: true, slotHour: true, totalRsd: true, status: true, expiresAt: true },
+  });
 }

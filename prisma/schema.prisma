@@ -411,6 +411,7 @@ model Company {
   orders       Order[]
   invoices     CompanyInvoice[]
   emailCodes   CompanyEmailCode[]
+  employees    CompanyEmployee[]
 
   @@map("companies")
 }
@@ -449,6 +450,25 @@ model CompanyInvoice {
 }
 
 /// Log of every email sent (or attempted) about an order.
+/// An employee who signed in with a mailed code: their saved details for checkout.
+/// Separate from CompanyMember, which is the admin's list of who may order.
+model CompanyEmployee {
+  id           String    @id @default(cuid())
+  companyId    String    @map("company_id")
+  /// Stored in lower case.
+  email        String
+  name         String?
+  phone        String?
+  address      String?
+  city         String?
+  lastSignInAt DateTime  @default(now()) @map("last_sign_in_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, email])
+  @@map("company_employees")
+}
+
 /// A one-time code mailed to an employee, proving the email is theirs before they order on the invoice.
 model CompanyEmailCode {
   id        String    @id @default(cuid())
