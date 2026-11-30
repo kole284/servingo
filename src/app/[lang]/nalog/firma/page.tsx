@@ -9,7 +9,7 @@ import { formatDate, formatMonth } from "@/lib/booking";
 import { formatPrice } from "@/lib/menu";
 import { getManager, managerOverview } from "@/server/company-manager";
 import { isMonth, monthOf, shiftMonth } from "@/server/company-month";
-import { removeMemberAction } from "./actions";
+import { removeMemberAction, restoreMemberAction } from "./actions";
 import { AddMemberForm, LimitForm } from "./manager-forms";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -122,11 +122,6 @@ async function Panel({ searchParams }: PageProps<"/[lang]/nalog/firma">) {
 
         <Section id="zaposleni" title={t.manager.people}>
           <p className="max-w-[60ch] text-[15px] text-muted">{t.manager.peopleHint}</p>
-          {data.emailDomain && (
-            <p className="max-w-[60ch] border-l-2 border-cta bg-accent-soft px-4 py-3 text-[15px]">
-              {fill(t.manager.domainHint, { domain: data.emailDomain })}
-            </p>
-          )}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-[15px]">
               <thead className="text-[13px] text-muted">
@@ -146,18 +141,26 @@ async function Panel({ searchParams }: PageProps<"/[lang]/nalog/firma">) {
                     <td className={td}>{person.email}</td>
                     <td className={td}>{person.name ?? "—"}</td>
                     <td className={td}>
-                      {[person.manager && t.manager.manager, person.onList ? t.manager.onList : !person.manager && t.manager.viaDomain]
+                      {[person.manager && t.manager.manager, person.onList ? t.manager.onList : !person.manager && t.manager.noAccess]
                         .filter(Boolean)
                         .join(", ")}
                     </td>
                     <td className={td}>{person.lastSignInAt ? date(person.lastSignInAt) : "—"}</td>
                     <td className="py-3 text-right">
-                      {person.onList && (
+                      {person.onList ? (
                         <form action={removeMemberAction.bind(null, person.email)}>
                           <button type="submit" className="underline underline-offset-4">
                             {t.manager.remove}
                           </button>
                         </form>
+                      ) : (
+                        !person.manager && (
+                          <form action={restoreMemberAction.bind(null, person.email)}>
+                            <button type="submit" className="underline underline-offset-4">
+                              {t.manager.restore}
+                            </button>
+                          </form>
+                        )
                       )}
                     </td>
                   </tr>

@@ -7,7 +7,6 @@ import { companyMonthData, isMonth } from "./company-month";
 import { prisma } from "./db";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const text = (form: FormData, name: string, max = 300) => String(form.get(name) ?? "").trim().slice(0, max);
 
 // No 0/O or 1/I, so the code reads back over the phone.
@@ -38,7 +37,6 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
   const mb = text(form, "mb", 8);
   const address = text(form, "address", 300);
   const billingEmail = text(form, "billingEmail", 200).toLowerCase();
-  const emailDomain = text(form, "emailDomain", 100).toLowerCase().replace(/^@/, "") || null;
   const feeText = text(form, "feePercent", 5);
   const feePercent = feeText === "" ? null : Number(feeText);
   const emails = (name: string) => [
@@ -59,7 +57,6 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
   if (!/^\d{8}$/.test(mb)) return { ok: false, error: "Matični broj ima 8 cifara." };
   if (address.length < 4) return { ok: false, error: "Upiši adresu firme za fakturu." };
   if (!EMAIL.test(billingEmail)) return { ok: false, error: "Email za fakture nije ispravan." };
-  if (emailDomain && !DOMAIN.test(emailDomain)) return { ok: false, error: "Domen piši kao firma.rs, bez @ i bez https." };
   if (feePercent !== null && !(Number.isInteger(feePercent) && feePercent >= 0 && feePercent <= 100)) {
     return { ok: false, error: "Procenat je ceo broj od 0 do 100, ili prazno za podrazumevani." };
   }
@@ -68,8 +65,8 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
   }
   const bad = [...members, ...managerEmails].find((email) => !EMAIL.test(email));
   if (bad) return { ok: false, error: `Email zaposlenog nije ispravan: ${bad}` };
-  if (!emailDomain && members.length === 0 && managerEmails.length === 0) {
-    return { ok: false, error: "Upiši domen firme ili bar jedan email zaposlenog, inače niko ne može da poruči." };
+  if (members.length === 0 && managerEmails.length === 0) {
+    return { ok: false, error: "Upiši bar jedan email zaposlenog ili menadžera, inače niko ne može da poruči." };
   }
 
   const data = {
@@ -78,7 +75,7 @@ export async function saveCompany(existingId: string | null, form: FormData): Pr
     mb,
     address,
     billingEmail,
-    emailDomain,
+    emailDomain: null,
     feePercent,
     managerEmails,
     monthlyLimitRsd,

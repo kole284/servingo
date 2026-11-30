@@ -1,5 +1,6 @@
 import "server-only";
 import { randomInt } from "node:crypto";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { fill, type Locale } from "@/i18n/config";
 import { dictionaryFor } from "@/i18n/server";
@@ -16,18 +17,16 @@ export type CompanyCheck =
     }
   | { ok: false; reason: "company_invalid" | "company_email" };
 
-/** The part after @, in lower case: "Ana@Firma.RS" → "firma.rs". */
-const domainOf = (email: string) => email.trim().toLowerCase().split("@")[1] ?? "";
-
-/** A manager, on the member list (already filtered to this email) or on the company's email domain. */
-const mayOrder = (company: { emailDomain: string | null; managerEmails: string[]; members: unknown[] }, email: string) =>
-  company.managerEmails.includes(email) ||
-  company.members.length > 0 ||
-  (!!company.emailDomain && domainOf(email) === company.emailDomain);
+/**
+ * A manager, or on the member list (already filtered to this email). A work email alone is not enough:
+ * owning a mailbox at the company does not mean the company pays for that person's meals.
+ */
+const mayOrder = (company: { managerEmails: string[]; members: unknown[] }, email: string) =>
+  company.managerEmails.includes(email) || company.members.length > 0;
 
 /**
  * Whether this employee may order on the company's invoice: the company's code, and an email that is
- * on its member list or on its email domain. There are no passwords, so the code alone is never enough.
+ * on its member list or among its managers. There are no passwords, so the code alone is never enough.
  */
 export async function findCompany(rawCode: string | undefined, rawEmail: string | undefined): Promise<CompanyCheck> {
   const code = normalizeCode(rawCode);
@@ -69,6 +68,8 @@ async function readTrust() {
   const [payload, signature] = value.split(".");
   if (!payload || !verify("company-trust", payload, signature)) return null;
   const [companyId, email, expires] = Buffer.from(payload, "base64url").toString().split("\n");
+  // A runtime prefetch already has the cookie but is still a prerender, so the clock must wait for io().
+  await io();
   return companyId && email && Number(expires) > Date.now() ? { companyId, email } : null;
 }
 
@@ -182,12 +183,12 @@ export async function signOutEmployee() {
   (await cookies()).delete(TRUST_COOKIE);
 }
 
-/** Active companies this email may order for: by the member list or by the email's domain. */
+/** Active companies this email may order for: as a manager or by the member list. */
 export async function companiesFor(rawEmail: string) {
   const email = normalizeEmail(rawEmail);
   if (!email.includes("@")) return [];
   return prisma.company.findMany({
-    where: { isActive: true, OR: [{ managerEmails: { has: email } }, { members: { some: { email } } }, { emailDomain: domainOf(email) }] },
+    where: { isActive: true, OR: [{ managerEmails: { has: email } }, { members: { some: { email } } }] },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
