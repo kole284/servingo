@@ -16,7 +16,7 @@ export async function managerOverview(manager: Employee, month: string) {
   const companyId = manager.company.id;
   const [data, company, members, employees, invoices] = await Promise.all([
     companyMonthData(companyId, month),
-    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { emailDomain: true, monthlyLimitRsd: true, managerEmails: true } }),
+    prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { monthlyLimitRsd: true, managerEmails: true } }),
     prisma.companyMember.findMany({ where: { companyId }, select: { email: true } }),
     prisma.companyEmployee.findMany({ where: { companyId }, select: { email: true, name: true, lastSignInAt: true } }),
     prisma.companyInvoice.findMany({
@@ -26,7 +26,7 @@ export async function managerOverview(manager: Employee, month: string) {
     }),
   ]);
 
-  // One row per person: on the admin's list, signed in through the email domain, or a manager.
+  // One row per person: on the list, a manager, or someone who signed in before and has since lost access.
   const people = new Map<string, { email: string; name: string | null; onList: boolean; manager: boolean; lastSignInAt: Date | null }>();
   const person = (email: string) =>
     people.get(email) ??
@@ -37,7 +37,6 @@ export async function managerOverview(manager: Employee, month: string) {
 
   return {
     ...data,
-    emailDomain: company.emailDomain,
     monthlyLimitRsd: company.monthlyLimitRsd,
     people: [...people.values()].sort((a, b) => a.email.localeCompare(b.email)),
     invoices,
@@ -59,7 +58,6 @@ export async function addMember(manager: Employee, raw: string): Promise<MemberC
 
 /**
  * Takes an email off the company's list; they are signed out at once, since every page checks the list.
- * Someone on the company's email domain can still order: only Servingo can change the domain.
  */
 export async function removeMember(manager: Employee, raw: string) {
   await prisma.companyMember.deleteMany({ where: { companyId: manager.company.id, email: raw.trim().toLowerCase() } });

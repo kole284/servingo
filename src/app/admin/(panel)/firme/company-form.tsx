@@ -10,7 +10,6 @@ type Company = {
   mb: string;
   address: string;
   billingEmail: string;
-  emailDomain: string | null;
   feePercent: number | null;
   isActive: boolean;
   managerEmails: string[];
@@ -31,18 +30,15 @@ export function CompanyForm({ company, defaultFee }: { company?: Company; defaul
         <Field label="Email za fakture" name="billingEmail" type="email" required defaultValue={company?.billingEmail} />
       </Row>
       <Hint>Na ovaj email ide kopija svake porudžbine na fakturu.</Hint>
-      <Row>
-        <Field label="Domen poslovnog emaila" name="emailDomain" placeholder="firma.rs" defaultValue={company?.emailDomain ?? undefined} />
-        <Field
-          label={`Usluga platforme (%), prazno: ${defaultFee}`}
-          name="feePercent"
-          type="number"
-          min={0}
-          max={100}
-          defaultValue={company?.feePercent ?? undefined}
-        />
-      </Row>
-      <Hint>Sa domenom može da poruči svako ko ima email na njemu. Bez domena samo zaposleni sa liste ispod.</Hint>
+      <Field
+        label={`Usluga platforme (%), prazno: ${defaultFee}`}
+        name="feePercent"
+        type="number"
+        min={0}
+        max={100}
+        defaultValue={company?.feePercent ?? undefined}
+      />
+      <Hint>Na fakturu poručuju samo menadžeri i zaposleni sa liste ispod. Menadžer firme može i sam da dodaje ljude.</Hint>
       <label className="flex flex-col gap-2">
         <span className="text-[15px] font-medium">Zaposleni koji smeju da poručuju (jedan email po redu)</span>
         <textarea

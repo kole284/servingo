@@ -20,7 +20,7 @@ export default async function CompaniesPage() {
               </Cell>
               <Cell className="font-mono">{c.orderCode}</Cell>
               <Cell>
-                {[c.emailDomain && `@${c.emailDomain}`, c._count.members > 0 && `${c._count.members} sa liste`].filter(Boolean).join(", ")}
+                {c._count.members > 0 ? `${c._count.members} sa liste` : "—"}
               </Cell>
               <Cell className="tabular-nums">{c._count.orders}</Cell>
               <Cell>{c.isActive ? <Badge tone="accent">Aktivna</Badge> : <Badge tone="muted">Isključena</Badge>}</Cell>
